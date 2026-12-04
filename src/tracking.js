@@ -29,9 +29,11 @@ export function createTrackingService({persistence,fleet,api=unavailable}){
   const [status,records,vehicles,areas,os]=await Promise.all([api.status(),links.list(),fleet.vehicles.list(),fences.list(),associations.list()]);
   let devices=[],positions=[],error='';
   if(status.online){try{[devices,positions]=await Promise.all([api.devices(),api.positions()])}catch(e){error=e.message}}
+  let recentEvents=[];
+  if(status.online&&!error&&api.recentEvents){const ids=records.filter(r=>r.payload.active).map(r=>r.payload.deviceId);if(ids.length)try{const to=new Date(),from=new Date(to.getTime()-15*60000);const list=await api.recentEvents(ids.slice(0,100),{from:from.toISOString(),to:to.toISOString()});const assets=new Map(records.map(r=>[r.payload.deviceId,r.payload.assetId]));recentEvents=list.filter(e=>assets.has(e.deviceId)&&['geofenceEnter','geofenceExit'].includes(e.type)).map(e=>({id:e.id,type:e.type,eventTime:date(e.eventTime),geofenceId:e.geofenceId,assetId:assets.get(e.deviceId)})).sort((a,b)=>String(b.eventTime).localeCompare(String(a.eventTime))).slice(0,50)}catch{}}
   const byAsset=new Map(vehicles.map(r=>[r.payload.assetId,r.payload]));
   const byDevice=new Map(devices.map(d=>[d.id,d]));const pos=new Map(positions.map(positionView).filter(Boolean).sort((a,b)=>a.fixTime.localeCompare(b.fixTime)).map(p=>[p.deviceId,p]));
-  return {status,rows:records.map(r=>{const p=r.payload,d=byDevice.get(p.deviceId),v=byAsset.get(p.assetId),last=pos.get(p.deviceId)??null;const stale=!last||Date.now()-Date.parse(last.fixTime)>180000;return {id:r.id,version:r.version,payload:{assetId:p.assetId,deviceId:p.deviceId,active:p.active,plate:v?.plate??p.assetId,position:last,state:!p.active?'revoked':!status.online||error?'unavailable':!d?'missing':d.status!=='online'||stale?'offline':last.speedKmh>=3?'moving':'stopped',lastUpdate:date(d?.lastUpdate)}}}),vehicles:vehicles.map(r=>({assetId:r.payload.assetId,plate:r.payload.plate})),geofences:areas.map(r=>r.payload),associations:os.map(r=>r.payload),error};
+  return {status,rows:records.map(r=>{const p=r.payload,d=byDevice.get(p.deviceId),v=byAsset.get(p.assetId),last=pos.get(p.deviceId)??null;const stale=!last||Date.now()-Date.parse(last.fixTime)>180000;return {id:r.id,version:r.version,payload:{assetId:p.assetId,deviceId:p.deviceId,active:p.active,plate:v?.plate??p.assetId,position:last,state:!p.active?'revoked':!status.online||error?'unavailable':!d?'missing':d.status!=='online'||stale?'offline':last.speedKmh>=3?'moving':'stopped',lastUpdate:date(d?.lastUpdate)}}}),vehicles:vehicles.map(r=>({assetId:r.payload.assetId,plate:r.payload.plate})),geofences:areas.map(r=>r.payload),associations:os.map(r=>r.payload),recentEvents,error};
  }
  async function history(input){
   await requireApi();const range=trackingRange(input),deviceId=await deviceFor(input.assetId);
@@ -64,15 +66,16 @@ export function createTrackingService({persistence,fleet,api=unavailable}){
   associate:i=>serial(async()=>{
    const r=await linkFor(i.assetId),order=need(await persistence.getRecord('commercial.service-orders',String(i.orderId??'')),'OS comercial não encontrada.').payload;
    if(order.assetId!==r.payload.assetId)throw Error('A OS pertence a outro veículo.');
-   const prior=await associations.get(order.id);
-   return associations.save({id:order.id,assetId:order.assetId,deviceId:r.payload.deviceId,orderId:order.id},{expectedVersion:prior?.version??0});
+   const prior=await associations.get(order.id);let geofenceId=null;
+   if(i.geofenceId){const f=need(await fences.get(String(i.geofenceId)),'Cerca não encontrada.').payload;if(f.assetId!==order.assetId)throw Error('A cerca pertence a outro veículo.');geofenceId=f.geofenceId;}
+   return associations.save({id:order.id,assetId:order.assetId,deviceId:r.payload.deviceId,orderId:order.id,geofenceId},{expectedVersion:prior?.version??0});
   }),
   orderHistory:async i=>{
    const a=need(await associations.get(String(i.orderId??'')),'Vincule a OS ao rastreamento.').payload;
    const order=need(await persistence.getRecord('commercial.service-orders',a.orderId),'OS não encontrada.').payload;
    if(order.assetId!==a.assetId)throw Error('Vínculo inválido.');
    const from=order.startedAt,to=order.completedAt??new Date().toISOString();if(!from)throw Error('Inicie a OS para consultar o trajeto.');
-   return history({assetId:a.assetId,from,to});
+   const r=await history({assetId:a.assetId,from,to});const events=a.geofenceId?r.events.filter(e=>e.geofenceId===a.geofenceId):[];return {...r,order:{id:order.id,arrival:events.find(e=>e.type==='geofenceEnter')?.eventTime??null,departure:[...events].reverse().find(e=>e.type==='geofenceExit')?.eventTime??null,estimatedDistanceKm:r.trips.reduce((n,t)=>n+t.distanceKm,0)}};
   }
  };
  return Object.freeze({screens:{tracking:{kind:'workspace',load,actions}}});
