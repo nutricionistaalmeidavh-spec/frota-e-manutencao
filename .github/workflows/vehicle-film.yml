@@ -1,0 +1,36 @@
+name: Filme da Ficha do Veículo
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tests/e2e/vehicle-film.spec.mjs'
+      - '.github/workflows/vehicle-film.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  film:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build:web
+      - name: Gravar fluxo real
+        env:
+          FROTA_FILM: '1'
+        run: npx playwright test tests/e2e/vehicle-film.spec.mjs --workers=1
+      - name: Publicar vídeo e créditos
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ficha-veiculo-video
+          path: test-results/
+          retention-days: 14
+          if-no-files-found: error

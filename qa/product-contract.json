@@ -90,7 +90,15 @@
     ],
     "reports": [
       "csv",
-      "issue"
+      "issue",
+      "preview",
+      "emit",
+      "download",
+      "saveFavorite",
+      "removeFavorite",
+      "dossier",
+      "saveDossier",
+      "emitDossier"
     ],
     "settings": [
       "backup",
