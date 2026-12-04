@@ -1,0 +1,40 @@
+/* Shared semantic accents: meaning comes from labels as well as color. */
+[data-tone="good"]{--tone-fg:#166534;--tone-bg:#eaf7ee;--tone-line:#a9d9b8}
+[data-tone="warn"]{--tone-fg:#92400e;--tone-bg:#fff4df;--tone-line:#e9c78c}
+[data-tone="danger"]{--tone-fg:#a52626;--tone-bg:#fceeee;--tone-line:#efb5b5}
+[data-tone="info"]{--tone-fg:#1e5c83;--tone-bg:#e9f3fa;--tone-line:#b5d4e7}
+[data-tone="neutral"]{--tone-fg:#526575;--tone-bg:#eff3f6;--tone-line:#d8e2e8}
+.semantic-value:not([data-tone="neutral"]){color:var(--tone-fg);font-variant-numeric:tabular-nums;font-weight:650}
+.status-pill.semantic-pill{background:var(--tone-bg);color:var(--tone-fg);border:1px solid var(--tone-line);display:inline-flex;align-items:center;gap:5px}
+.semantic-pill::before{content:"";width:6px;height:6px;border-radius:100%;background:currentColor;flex:none}
+.semantic-card:not([data-tone="neutral"]){background:linear-gradient(145deg,#fff,var(--tone-bg));border-color:var(--tone-line)}
+.semantic-card:not([data-tone="neutral"]) strong,.semantic-card:not([data-tone="neutral"]) .secondary-icon,.semantic-card:not([data-tone="neutral"]) svg{color:var(--tone-fg)}
+.action-card.tone-good{background:linear-gradient(145deg,#fff,#eef8f1)}.action-card.tone-good strong{color:#166534}
+.action-card.tone-warn{background:linear-gradient(145deg,#fff,#fff6e8)}.action-card.tone-warn strong{color:#92400e}
+.action-card.tone-info{background:linear-gradient(145deg,#fff,#edf5fa)}.action-card.tone-info strong{color:#1e5c83}
+.action-card.tone-danger{background:linear-gradient(145deg,#fff,#fff0ef)}.action-card.tone-danger strong{color:#a52626}
+.p6-totals>.semantic-value{border:1px solid var(--tone-line);background:var(--tone-bg);padding:10px 14px;border-radius:9px}
+.sidebar-toggle{display:flex;align-items:center;justify-content:center;gap:9px;min-height:38px;flex:none;margin:10px 0 4px;background:#ffffff0c;color:#c9e1eb;border:1px solid #ffffff25;border-radius:9px;font-size:11px;font-weight:650;cursor:pointer}
+.nav-group-toggle{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;background:none;border:0;padding:10px 11px 5px;color:#9eb8c6;letter-spacing:.09em;font-size:9px;font-weight:750;cursor:pointer}
+.nav-group-toggle svg{transition:transform .18s ease}.nav-group-toggle .group-open{transform:rotate(90deg)}
+.nav-label{min-width:0}.sidebar-compact{width:76px!important;padding-left:9px;padding-right:9px}
+.sidebar-compact .sidebar-brand{justify-content:center;padding:0 0 16px}
+.sidebar-compact .nav-brand-copy,.sidebar-compact .nav-label,.sidebar-compact .sidebar-toggle span,.sidebar-compact .nav-group-toggle,.sidebar-compact .nav-profile{display:none}
+.sidebar-compact .nav-link{justify-content:center;padding:9px 0;min-height:39px}
+.sidebar-compact .nav-group{border-bottom:1px solid #ffffff16;padding:3px 0 6px}
+.sidebar-compact .sidebar-footer{justify-content:center;padding:12px 0}
+.sidebar-compact .nav-profile-expand{margin-top:8px}
+.sidebar{transition:width .20s cubic-bezier(.2,.7,.2,1);scrollbar-width:thin;scrollbar-color:#456175 transparent}
+.sidebar-brand,.sidebar-footer{flex:none}
+@media(max-width:800px){.sidebar{transition:transform .18s ease}.sidebar-toggle{display:none}}
+.content-panel,.vehicle-sheet{box-shadow:0 3px 16px #173a4a06}
+button:not(:disabled),.row-action,.action-card{transition:background-color .16s,border-color .16s,color .16s,box-shadow .16s}
+.primary:not(:disabled):active,.secondary:not(:disabled):active,.row-action:not(:disabled):active{transform:translateY(1px)}
+button:disabled{cursor:not-allowed}
+.page-heading,.vehicle-sheet [role=tabpanel]{animation:surface-appear .18s ease-out}
+.notice-success{animation:surface-appear .2s ease-out}
+.loading-surface{position:relative;overflow:hidden}
+.loading-surface::before{content:"";display:block;width:min(320px,75%);height:9px;margin:0 auto 18px;border-radius:6px;background:linear-gradient(90deg,#e8eff3 20%,#f7fafb 50%,#e8eff3 80%);background-size:200% 100%;animation:loading-shimmer 1.5s ease-in-out infinite}
+@keyframes surface-appear{from{opacity:.75;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+@keyframes loading-shimmer{from{background-position:100% 0}to{background-position:-100% 0}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
