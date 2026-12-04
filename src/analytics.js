@@ -1,9 +1,18 @@
-const ts=v=>Date.parse(v);
+import {localReportDay} from './refinements.js';
+const dayOnly=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v);
+const clock=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+function localMidnight(v){
+ localReportDay(v);
+ const target=Date.parse(v+'T00:00:00Z');let n=target+10800000;
+ for(let i=0;i<3;i++){const p=Object.fromEntries(clock.formatToParts(new Date(n)).map(x=>[x.type,x.value]));const wall=Date.parse(p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute+':'+p.second+'Z');if(wall===target)break;n+=target-wall;}
+ return n;
+}
+const ts=v=>dayOnly(v)?localMidnight(v):Date.parse(v);
 const validDate=v=>typeof v==='string'&&Number.isFinite(ts(v));
 const assetOf=e=>e.allocation?.kind==='vehicle'?e.allocation.id:e.metadata?.vehicleAssetId;
 export function periodBounds({from,to}={}){
  if(from&&!validDate(from)||to&&!validDate(to))throw Error('Período inválido.');
- const start=from?ts(from):-Infinity,end=to?ts(to)+( /^\d{4}-\d{2}-\d{2}$/.test(to)?86399999:0):Infinity;
+ const start=from?ts(from):-Infinity,end=to?(dayOnly(to)?localMidnight(new Date(Date.parse(to+'T00:00:00Z')+86400000).toISOString().slice(0,10))-1:ts(to)):Infinity;
  if(start>end)throw Error('Período inicial posterior ao final.');
  return {start,end};
 }
@@ -52,6 +61,6 @@ export function utilization({vehicles=[],jobs=[],freights=[],maintenance=[],from
   }
   const merge=list=>{let n=0,last=null;for(const [s,e] of list.sort((a,b)=>a[0]-b[0])){if(!last||s>last[1]){if(last)n+=last[1]-last[0];last=[s,e]}else last[1]=Math.max(last[1],e)}return (n+(last?last[1]-last[0]:0))/3600000};
   const occupiedHours=merge(intervals),serviceHours=merge(intervals.filter(x=>x[2]==='service')),freightHours=merge(intervals.filter(x=>x[2]==='freight')),maintenanceHours=merge(intervals.filter(x=>x[2]==='maintenance'));
-  return {assetId:v.assetId,windowHours,occupiedHours,serviceHours,freightHours,maintenanceHours,unallocatedHours:Math.max(0,windowHours-occupiedHours),utilizationPercent:windowHours?Math.round(occupiedHours/windowHours*100):null};
+  const productiveHours=merge(intervals.filter(x=>x[2]!=='maintenance'));return {assetId:v.assetId,windowHours,occupiedHours,productiveHours,serviceHours,freightHours,maintenanceHours,unallocatedHours:Math.max(0,windowHours-occupiedHours),utilizationPercent:windowHours?Math.round(productiveHours/windowHours*100):null};
  });
 }
