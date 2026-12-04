@@ -39,6 +39,10 @@ jobs:
           & vendor/tracking/tracking-service.ps1 -Action backup
           $dump=Get-ChildItem "$env:ProgramData\ArtiSys Tracking\backups\*.dump" | Select-Object -First 1
           if(!$dump -or $dump.Length -lt 100){throw 'Backup missing'}
+      - name: Validate optional retention on test telemetry
+        shell: powershell
+        run: |
+          & vendor/tracking/tracking-service.ps1 -Action retention -RetentionDays 90 -ConfirmRetention
       - name: Stop services
         if: always()
         shell: powershell

@@ -28,3 +28,6 @@ CI unitário, contrato e Playwright. Validação real do servidor e do empacotam
 
 ## Pareamento por QR
 O QR é renderizado localmente com qrcode.react (ISC; gerador MIT) e contém somente a URL HTTPS de ingestão e o identificador do dispositivo, além de intervalo inicial 60 s e buffer offline. Use o leitor dentro do Traccar Client, não a câmera comum. O QR desaparece após dois minutos ou ao ocultar a janela; não é um token expirável e precisa de revogação para invalidar. Sem URL HTTPS, o modo manual continua disponível. Não use o QR em logs, screenshots ou mensagens públicas. Fonte do formato: https://github.com/traccar/traccar-client/blob/master/lib/configuration_service.dart .
+
+## Retenção de telemetria (opcional)
+Na configuração do rastreamento, o administrador pode aplicar retenção de 30 a 3650 dias. A ação solicita confirmação explícita no Windows, pausa o Traccar, gera backup PostgreSQL, exclui eventos e posições antigos em transação e preserva a última posição dos dispositivos e posições referenciadas por eventos ainda mantidos. O serviço volta ao estado anterior. Não há limpeza automática ou política padrão imposta. Backups antigos podem continuar contendo dados removidos; defina o prazo de guarda de backups separadamente. A limpeza pode limitar a consulta de OS antigas. Valide em banco de teste antes da produção.

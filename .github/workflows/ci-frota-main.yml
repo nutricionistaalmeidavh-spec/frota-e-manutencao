@@ -44,3 +44,19 @@ jobs:
             qa-artifacts/playwright-report/
           retention-days: 7
           if-no-files-found: warn
+
+  dependency-lock-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve public dependency lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Capture reproducible lockfile for review
+        run: |
+          node --input-type=module -e "import fs from 'node:fs'; const s=JSON.stringify(JSON.parse(fs.readFileSync('package-lock.json','utf8'))); for(let i=0;i<s.length;i+=3000) console.log('ARTISYS_LOCK_'+i+':'+s.slice(i,i+3000)); console.log('ARTISYS_LOCK_END:'+s.length)"
