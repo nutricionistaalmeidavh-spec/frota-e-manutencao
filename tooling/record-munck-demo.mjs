@@ -82,7 +82,7 @@ try{
  assert.equal(await page.getByTestId('nav-freights').count(),0);
  const nav=async(id,ms=2500)=>{await page.getByTestId('nav-'+id).click();await page.waitForTimeout(ms);console.log('Recorded '+id)};
  await nav('overview',5000);
- await page.getByTestId('action-maintenanceDue').getByRole('button').click();await page.waitForTimeout(3000);
+ await page.getByTestId('action-maintenanceDue').getByRole('button',{name:'Ver planos',exact:true}).click();await page.waitForTimeout(3000);
  await nav('fleet',3500);
  await page.getByRole('button',{name:'Ver detalhes de DEMO-MUNCK-01'}).click();
  const sheet=page.getByRole('region',{name:'Ficha do veículo'});await sheet.scrollIntoViewIfNeeded();await page.waitForTimeout(2500);await sheet.getByRole('tab',{name:'Revisões'}).click();await page.waitForTimeout(2500);await sheet.getByRole('tab',{name:'Financeiro'}).click();await page.waitForTimeout(2500);
