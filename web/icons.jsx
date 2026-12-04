@@ -1,6 +1,7 @@
 import React from 'react';
 
 const paths={
+ tracking:<><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></>,
  overview:<><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></>,
  fleet:<><path d="M3 16V10l2-5h14l2 5v6"/><path d="M3 16h18M5 10h14M6 16v3h3v-3m6 0v3h3v-3"/><circle cx="7.5" cy="13.5" r=".6" fill="currentColor" stroke="none"/><circle cx="16.5" cy="13.5" r=".6" fill="currentColor" stroke="none"/></>,
  freights:<><path d="M2 6h12v12H2zM14 10h4l3 3v5h-7"/><circle cx="6" cy="19" r="2"/><circle cx="17" cy="19" r="2"/></>,
