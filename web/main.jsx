@@ -1,3 +1,5 @@
+import {readCsvRows} from '../src/fleet-import.js';
+import {CommercialEvidence} from './commercial-evidence.jsx';
 
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import{createRoot}from'react-dom/client';
@@ -31,6 +33,13 @@ const shortDate=v=>{if(!v)return '—';const d=new Date(v);return Number.isNaN(d
 const brl=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(v??0)/100);
 const numeric=v=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:2}).format(Number(v??0));
 const screenHelp={
+ 'service-team':'Cadastre operadores e ajudantes para vincular aos serviços.' ,
+ 'equipment-plans':'Planeje e registre manutenções pelo horímetro ou calendário do equipamento.' ,
+ 'fleet-import':'Importe veículos, abastecimentos e manutenção via XLSX ou CSV, sem sobrescrever cadastros.',
+ customers:'Cadastro dos clientes atendidos.',
+ equipment:'Controle dos equipamentos hidráulicos vinculados à frota.',
+ 'service-orders':'Organize serviços externos, operadores, horários e custos.',
+ receivables:'Controle os recebimentos das ordens comerciais concluídas.',
  overview:'Acompanhe os principais números, pendências e custos da operação.',
  fleet:'Consulte, cadastre e atualize os veículos e máquinas da frota.',
  readings:'Registre quilometragem e horímetro sem perder o histórico de versão do veículo.',
@@ -52,9 +61,15 @@ const screenHelp={
  settings:'Gerencie cópias de segurança locais com indicação do que será restaurado.'
 };
 const columns={
- fleet:[['assetId','Código'],['plate','Placa'],['odometer','KM'],['hourmeter','Horas']],
+ 'service-team':[['id','Código'],['name','Nome'],['role','Função'],['qualification','Qualificação'],['qualificationExpiresAt','Validade'],['active','Ativo']],
+ 'equipment-plans':[['id','Código'],['equipmentId','Equipamento'],['name','Plano'],['interval','Intervalo'],['next','Próximo marco'],['due','Vencida']],
+ customers:[['id','Código'],['name','Cliente'],['taxId','CPF/CNPJ'],['phone','Telefone']],
+ equipment:[['id','Código'],['assetId','Veículo'],['name','Equipamento'],['serialNumber','Série'],['hourmeter','Horas'],['inspectionStatus','Inspeção'],['inspectionDue','Próxima inspeção']],
+ 'service-orders':[['id','OS'],['customerId','Cliente'],['assetId','Veículo'],['description','Serviço'],['scheduledAt','Início previsto'],['status','Situação'],['priceMinor','Valor']],
+ receivables:[['id','OS'],['customerId','Cliente'],['amountMinor','Valor'],['settledMinor','Recebido'],['balanceMinor','Saldo'],['marginMinor','Margem direta'],['dueDate','Vencimento']],
+ fleet:[['assetId','Código'],['plate','Placa'],['manufacturer','Fabricante'],['model','Modelo'],['year','Ano'],['odometer','KM'],['hourmeter','Horas']],
  readings:[['assetId','Código'],['plate','Placa'],['odometer','KM'],['hourmeter','Horas'],['lastReadingAt','Última leitura']],
- fuelings:[['id','Abastecimento'],['assetId','Veículo'],['liters','Litros'],['unitPriceMinor','R$/L'],['totalMinor','Total'],['odometer','KM'],['occurredAt','Data']],
+ fuelings:[['id','Abastecimento'],['assetId','Veículo'],['driverPartyId','Motorista'],['fuelType','Combustível'],['liters','Litros'],['unitPriceMinor','R$/L'],['totalMinor','Total'],['odometer','KM'],['occurredAt','Data']],
  tires:[['id','Pneu'],['serialNumber','Série'],['assetId','Veículo'],['position','Posição'],['status','Situação']],
  documents:[['id','Documento'],['assetId','Veículo'],['type','Tipo'],['number','Número'],['expiresAt','Validade']],
  suppliers:[['partyId','Fornecedor'],['name','Nome'],['categories','Categorias']],
@@ -64,15 +79,22 @@ const columns={
  'freight-contracts':[['id','Contrato'],['customerPartyId','Cliente'],['rateType','Tarifa'],['rateMinor','Valor']],
  'preventive-plans':[['name','Plano'],['assetId','Veículo'],['trigger.metric','Critério'],['due.due','Situação']],
  'work-orders':[['id','OS'],['title','Descrição'],['assetId','Veículo'],['status','Situação'],['totalCostMinor','Valor']],
- schedule:[['id','OS'],['title','Descrição'],['assetId','Veículo'],['status','Situação'],['openedAt','Aberta em']],
+ schedule:[['id','OS'],['agendaType','Tipo'],['title','Descrição'],['assetId','Veículo'],['status','Situação'],['scheduledAt','Data']],
  inventory:[['sku','Código da peça'],['onHand','Disponível + reservado'],['reserved','Reservado']],
  checklists:[['title','Inspeção'],['assetId','Veículo'],['status','Situação'],['notes','Observações']],
- finance:[['description','Lançamento'],['allocation.kind','Origem'],['allocation.id','Referência'],['amountMinor','Valor'],['dueDate','Vencimento']],
+ finance:[['direction','Tipo'],['description','Lançamento'],['allocation.kind','Origem'],['allocation.id','Referência'],['amountMinor','Valor'],['dueDate','Vencimento']],
  reports:[['type','Relatório emitido'],['issuedAt','Emissão'],['size','Tamanho']],
  settings:[['id','Cópia local'],['createdAt','Criada em']]
 };
 const columnValue=(row,key)=>key.split('.').reduce((o,k)=>o?.[k],key.startsWith('due.')?row:unwrap(row));
 function formatValue(value,key){
+ if(['scheduledAt','scheduledEnd'].includes(key)&&value)return new Date(value).toLocaleString('pt-BR');
+ if(key==='fuelType')return ({diesel:'Diesel','diesel-s10':'Diesel S10',gasoline:'Gasolina',ethanol:'Etanol',other:'Outro'})[value]??'—';
+ if(key==='direction')return value==='income'?'Receita':'Despesa';
+ if(key==='next'&&typeof value==='string')return shortDate(value);
+ if(key==='inspectionDue'||key==='qualificationExpiresAt')return shortDate(value);
+ if(key==='role')return ({operator:'Operador',helper:'Ajudante',both:'Ambas'})[value]??value;
+ if(key==='inspectionStatus')return ({ok:'Aprovado',attention:'Atenção',blocked:'Bloqueado'})[value]??'—';
  if(key==='due.due')return value?'Vencida':'Em dia';
  if(key.includes('Minor'))return brl(value);
  if(['createdAt','issuedAt','dueDate','openedAt','lastReadingAt','licenseExpiresAt','departedAt','completedAt','occurredAt','expiresAt'].includes(key))return shortDate(value);
@@ -91,7 +113,8 @@ const navSections=[
  {name:'CONTROLE DA FROTA',items:['overview','fleet','readings','fuelings','tires','documents','suppliers']},
  {name:'MANUTENÇÃO',items:['preventive-plans','work-orders','schedule','inventory','checklists']},
  {name:'TRANSPORTES E FRETES',items:['freights','drivers','freight-routes','freight-contracts']},
- {name:'GESTÃO',items:['finance','reports','settings']}
+ {name:'SERVIÇOS EXTERNOS',items:['customers','service-team','equipment','equipment-plans','service-orders']},
+ {name:'GESTÃO',items:['receivables','finance','reports','fleet-import','settings']}
 ];
 function actionTitle(screen,action,selected){
  if(screen==='fleet'&&action==='save')return selected?'Editar veículo':'Novo veículo';
@@ -133,14 +156,16 @@ const metrics=[
  ['installedTires','Pneus instalados',''],
  ['fuelLiters','Litros abastecidos',''],
  ['plannedFreights','Fretes planejados',''],
- ['inTransitFreights','Fretes em viagem','']
+ ['inTransitFreights','Fretes em viagem',''],
+ ['commercialRevenueMinor','Receita comercial','money'],['commercialBalanceMinor','Contas a receber','money'],['commercialMarginMinor','Margem comercial direta','money']
 ];
 function App(){
  const [backend,setBackend]=useState(null),[hasUsers,setHasUsers]=useState(null);
  const [needsPairing,setNeedsPairing]=useState(false),[pairCode,setPairCode]=useState('');
  const [credentials,setCredentials]=useState({username:'admin',password:''});
  const [auth,setAuth]=useState(null),[meta,setMeta]=useState(null),[screen,setScreen]=useState('overview');
- const [data,setData]=useState(null),[vehicles,setVehicles]=useState([]),[drivers,setDrivers]=useState([]),[routes,setRoutes]=useState([]),[contracts,setContracts]=useState([]),[plans,setPlans]=useState([]),[suppliers,setSuppliers]=useState([]),[busy,setBusy]=useState(false);
+ const [data,setData]=useState(null),[vehicles,setVehicles]=useState([]),[drivers,setDrivers]=useState([]),[routes,setRoutes]=useState([]),[contracts,setContracts]=useState([]),[plans,setPlans]=useState([]),[suppliers,setSuppliers]=useState([]),[customers,setCustomers]=useState([]),[equipment,setEquipment]=useState([]),[serviceTeam,setServiceTeam]=useState([]),[busy,setBusy]=useState(false);
+ const [importKind,setImportKind]=useState('fleet'),[importMapping,setImportMapping]=useState({}),[importCsv,setImportCsv]=useState(''),[importResult,setImportResult]=useState(null),[previewedCsv,setPreviewedCsv]=useState(null),[importAsset,setImportAsset]=useState('');
  const [message,setMessage]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
  const [chosen,setChosen]=useState(null),[panel,setPanel]=useState(null),[draft,setDraft]=useState({});
  const [search,setSearch]=useState(''),[mobileNav,setMobileNav]=useState(false),[refresh,setRefresh]=useState(0);
@@ -154,17 +179,19 @@ function App(){
  },[backend,auth,meta,screen,refresh]);
  useEffect(()=>{let active=true;if(!backend||!auth)return;backend.load({screenId:'fleet',auth}).then(d=>{if(active)setVehicles((d.rows??[]).map(unwrap))}).catch(()=>{});return()=>{active=false}},[backend,auth,refresh]);
  useEffect(()=>{let active=true;if(!backend||!auth)return;
-  for(const [id,setter] of [['drivers',setDrivers],['freight-routes',setRoutes],['freight-contracts',setContracts],['preventive-plans',setPlans],['suppliers',setSuppliers]]){
+  for(const [id,setter] of [['drivers',setDrivers],['freight-routes',setRoutes],['freight-contracts',setContracts],['preventive-plans',setPlans],['suppliers',setSuppliers],['customers',setCustomers],['equipment',setEquipment],['service-team',setServiceTeam]]){
    backend.load({screenId:id,auth}).then(d=>{if(active)setter((d.rows??[]).map(unwrap))}).catch(()=>{});
   }
   return()=>{active=false};
  },[backend,auth,refresh]);
+ const importHeaders=useMemo(()=>{try{return readCsvRows(importCsv)[0]??[]}catch{return []}},[importCsv]);
+ const importFields={fleet:['codigo','placa','km','horimetro'],fuelings:['litros','data','valor','preco','km','posto','veiculo','codigo'],maintenance:['servico','data','custo','km','veiculo','codigo']}[importKind];
  const allRows=useMemo(()=>getRows(screen,data),[screen,data]);
  const filtered=useMemo(()=>allRows.filter(r=>!search||JSON.stringify(unwrap(r)).toLocaleLowerCase('pt-BR').includes(search.toLocaleLowerCase('pt-BR'))),[allRows,search]);
  const selected=allRows.find(r=>recordId(r)===chosen)??null;
  const title=meta?.screens?.find(s=>s.id===screen)?.title??meta?.navigation?.find(n=>n.id===screen)?.label??'Visão Geral';
  const actions=allowedActions(screen,selected,{backups:data?.backups??[]});
- const actionFields=panel?getActionFields(screen,panel,{selected,vehicles,drivers,routes,contracts,plans,suppliers,backups:data?.backups??[]}):[];
+ const actionFields=panel?getActionFields(screen,panel,{selected,vehicles,drivers,routes,contracts,plans,suppliers,customers,equipment,serviceTeam,backups:data?.backups??[]}):[];
  const sections=navSections.map(section=>({...section,items:section.items.filter(id=>meta?.navigation?.some(n=>n.id===id))}));
  const navigate=id=>{setScreen(id);setChosen(null);setPanel(null);setMessage(null);setError('');setSearch('');setMobileNav(false);requestAnimationFrame(()=>mainHeading.current?.focus())};
  async function submitPair(e){e.preventDefault();if(!backend||busy)return;setBusy(true);setError('');try{await backend.pair(pairCode);const s=await backend.authState();setHasUsers(s.hasUsers);setNeedsPairing(false);setPairCode('')}catch(e){setError(e.message)}finally{setBusy(false)}}
@@ -174,9 +201,16 @@ function App(){
   }catch(e){if(backend.paired&&!backend.paired())setNeedsPairing(true);setError(e.message)}finally{setBusy(false)}
  }
  async function logout(){if(!backend||!auth)return;try{await backend.logout(auth)}catch{}setAuth(null);setMeta(null);setData(null);setChosen(null);setPanel(null);setError('');setCredentials(c=>({...c,password:''}))}
- const openAction=action=>{const prepared=defaultDraft(getActionFields(screen,action,{selected,vehicles,drivers,routes,contracts,plans,suppliers,backups:data?.backups??[]}),selected);initialDraft.current={...prepared};setPanel(action);setMessage(null);setError('');setDraft(prepared)};
+ const openAction=action=>{const prepared=defaultDraft(getActionFields(screen,action,{selected,vehicles,drivers,routes,contracts,plans,suppliers,customers,equipment,serviceTeam,backups:data?.backups??[]}),selected);initialDraft.current={...prepared};setPanel(action);setMessage(null);setError('');setDraft(prepared)};
  const closePanel=()=>{if(busy)return;const changed=Object.keys(draft).some(key=>draft[key]!==initialDraft.current[key]);if(changed&&!window.confirm('Descartar as alterações ainda não salvas?'))return;setPanel(null);setError('')};
  useEffect(()=>{if(!panel)return;const onKey=e=>{if(e.key==='Escape'&&!busy){e.preventDefault();closePanel()}};document.addEventListener('keydown',onKey);return()=>document.removeEventListener('keydown',onKey)},[panel,busy,draft]);
+ async function runFleetImport(action){
+  if(busy||!importCsv.trim())return;
+  if(action==='apply'&&(previewedCsv!==importCsv||!importResult?.rows?.some(x=>x.status==='ready')))return;
+  if(action==='apply'&&!window.confirm('Importar somente linhas válidas, sem substituir registros existentes?'))return;
+  setBusy(true);setError('');
+  try{const result=await backend.action({screenId:'fleet-import',action,input:{csv:importCsv,kind:importKind,mapping:importMapping,defaultAssetId:importAsset},auth});setImportResult(result);setPreviewedCsv(action==='preview'?importCsv:null);if(action==='apply')setRefresh(n=>n+1)}catch(e){setError(e.message);setPreviewedCsv(null)}finally{setBusy(false)}
+ }
  async function submitAction(event){event.preventDefault();if(busy||!panel)return;
   setError('');let input;
   try{input=buildActionInput(screen,panel,actionFields,draft,{selected})}catch(e){setError(e.message);return}
@@ -227,7 +261,8 @@ function App(){
        <div className="secondary-metrics">{metrics.slice(4).map(([key,label,kind],index)=><article className="secondary-metric" key={key}><span className="secondary-icon"><Icon name={index===0?'alert':index>=3?'freights':'finance'} size={18}/></span><div><span>{label}</span><strong className={kind==='warning'&&Number(data?.cards?.[key])>0?'caution':''}>{kind==='money'?brl(data?.cards?.[key]):numeric(data?.cards?.[key])}</strong></div></article>)}</div>
        <section className="insight-panel"><div><span className="eyebrow">FLUXO DE TRABALHO</span><h2>{Number(data?.cards?.vehicles)>0?'Continue seu controle de frota':'Por onde começar?'}</h2><p>Do cadastro ao acompanhamento: cada registro alimenta os próximos passos do controle operacional.</p></div><div className="quick-actions"><button onClick={()=>navigate('fleet')}>Cadastrar ou consultar veículos <Icon name="arrow" size={17}/></button><button onClick={()=>navigate('preventive-plans')}>Acompanhar preventivas <Icon name="arrow" size={17}/></button><button onClick={()=>navigate('work-orders')}>Consultar ordens de serviço <Icon name="arrow" size={17}/></button></div></section>
        </div>}
-       {screen!=='overview'&&<section className="content-panel"><div className="section-header"><div><h2>{screen==='inventory'?'Posição atual de estoque':screen==='reports'?'Emissões registradas':screen==='settings'?'Cópias de segurança':'Registros'}</h2><p>{allRows.length} registro{allRows.length===1?'':'s'} {search?'· '+filtered.length+' encontrado(s)':''}</p></div><div className="panel-actions">{allRows.length>0&&<label className="search-label"><span className="sr-only">Buscar registros</span><Icon name="search" size={16}/><input type="search" placeholder="Pesquisar nesta lista…" value={search} onChange={e=>setSearch(e.target.value)}/></label>}{actions.filter(a=>!selected||['create','addExpense','backup','csv','issue','receive'].includes(a)).slice(0,2).map(a=><button className={a==='save'||a==='create'||a==='addExpense'?'primary':'secondary'} key={a} onClick={()=>openAction(a)} type="button">{a==='save'&&screen==='fleet'&&!selected?'Novo veículo':a==='create'&&screen==='work-orders'?'Nova ordem de serviço':a==='create'&&screen==='preventive-plans'?'Novo plano preventivo':a==='create'&&screen==='freights'?'Novo frete':a==='create'&&screen==='fuelings'?'Novo abastecimento':a==='save'&&screen==='suppliers'?'Novo fornecedor':a==='save'&&screen==='documents'?'Novo documento':a==='save'&&screen==='tires'?'Novo pneu':a==='save'&&screen==='drivers'?'Novo motorista':a==='save'&&screen==='freight-routes'?'Nova rota':a==='save'&&screen==='freight-contracts'?'Novo contrato':ACTION_LABELS[a]??a}</button>)}</div></div>
+       {screen==='fleet-import'&&<section className="content-panel"><h2>Importação de planilhas</h2><p>Até 1.000 linhas por lote, somando todas as abas do arquivo (ex.: uma aba por mês). Linhas de título acima do cabeçalho são ignoradas. Os registros existentes não serão substituídos.</p><label>Tipo de dados<select value={importKind} disabled={busy} onChange={e=>{setImportKind(e.target.value);setImportMapping({});setImportResult(null);setPreviewedCsv(null)}}><option value="fleet">Veículos</option><option value="fuelings">Abastecimentos</option><option value="maintenance">Manutenções históricas</option></select></label><p>Colunas: {{fleet:'codigo;placa;km;horimetro',fuelings:'data;litros;valor total ou preço por litro (opcionais: km, posto, veiculo, codigo)',maintenance:'despesa/serviço;data ou vencimento;valor (opcionais: km, veiculo, codigo)'}[importKind]}</p>{importKind!=='fleet'&&<label>Veículo da planilha<select value={importAsset} disabled={busy} onChange={e=>{setImportAsset(e.target.value);setImportResult(null);setPreviewedCsv(null)}}><option value="">Usar coluna veiculo</option>{vehicles.map(v=><option key={v.assetId} value={v.assetId}>{(v.plate??'')+' · '+v.assetId}</option>)}</select></label>}{importHeaders.length>0&&<div className="field-grid">{importFields.map(key=><label key={key}>Coluna para {key}<select value={importMapping[key]??''} disabled={busy} onChange={e=>{setImportMapping(m=>({...m,[key]:e.target.value||undefined}));setImportResult(null);setPreviewedCsv(null)}}><option value="">Detectar automaticamente</option>{importHeaders.map((h,i)=><option key={i} value={h}>{h}</option>)}</select></label>)}</div>}<label>Arquivo XLSX ou CSV<input type="file" accept=".xlsx,.csv,text/csv" disabled={busy} onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{setError('');if(file.size>5*1024*1024)throw Error('Arquivo acima de 5 MB.');const csv=file.name.toLowerCase().endsWith('.xlsx')?await (await import('./spreadsheet-import.mjs')).xlsxToCsv(file):await file.text();if(csv.length>100000)throw Error('Divida a planilha em lotes menores (100 mil caracteres).');setImportCsv(csv);setImportMapping({});setImportResult(null);setPreviewedCsv(null)}catch(error){setError(error.message);setImportCsv('');setImportResult(null);setPreviewedCsv(null)}}}/></label><label>Conteúdo CSV<textarea rows={7} value={importCsv} disabled={busy} onChange={e=>{setImportCsv(e.target.value);setImportResult(null);setPreviewedCsv(null)}}/></label><div className="panel-actions"><button className="secondary" disabled={busy||!importCsv.trim()} onClick={()=>runFleetImport('preview')}>Conferir linhas</button><button className="primary" disabled={busy||previewedCsv!==importCsv||!importResult?.rows?.some(x=>x.status==='ready')} onClick={()=>runFleetImport('apply')}>Importar válidos</button></div>{importResult&&<><p>{importResult.imported!=null?importResult.imported+' registro(s) importado(s)':importResult.rows.filter(x=>x.status==='ready').length+' linha(s) apta(s)'}</p><div className="table-scroll"><table><thead><tr><th>Linha</th><th>Aba</th><th>Código</th><th>Placa</th><th>Situação</th><th>Motivo</th></tr></thead><tbody>{importResult.rows.map(r=><tr key={r.line}><td>{r.line}</td><td>{r.sheet}</td><td>{r.id??r.assetId}</td><td>{r.plate}</td><td>{{ready:'Apta',duplicate:'Duplicada',invalid:'Inválida',imported:'Importada',error:'Erro'}[r.status]}</td><td>{r.reason}</td></tr>)}</tbody></table></div></>}</section>}
+       {screen!=='overview'&&screen!=='fleet-import'&&<section className="content-panel"><div className="section-header"><div><h2>{screen==='inventory'?'Posição atual de estoque':screen==='reports'?'Emissões registradas':screen==='settings'?'Cópias de segurança':'Registros'}</h2><p>{allRows.length} registro{allRows.length===1?'':'s'} {search?'· '+filtered.length+' encontrado(s)':''}</p></div><div className="panel-actions">{allRows.length>0&&<label className="search-label"><span className="sr-only">Buscar registros</span><Icon name="search" size={16}/><input type="search" placeholder="Pesquisar nesta lista…" value={search} onChange={e=>setSearch(e.target.value)}/></label>}{actions.filter(a=>!selected||['create','addExpense','backup','csv','issue','receive'].includes(a)).slice(0,2).map(a=><button className={a==='save'||a==='create'||a==='addExpense'?'primary':'secondary'} key={a} onClick={()=>openAction(a)} type="button">{a==='save'&&screen==='fleet'&&!selected?'Novo veículo':a==='create'&&screen==='work-orders'?'Nova ordem de serviço':a==='create'&&screen==='preventive-plans'?'Novo plano preventivo':a==='create'&&screen==='freights'?'Novo frete':a==='create'&&screen==='fuelings'?'Novo abastecimento':a==='save'&&screen==='suppliers'?'Novo fornecedor':a==='save'&&screen==='documents'?'Novo documento':a==='save'&&screen==='tires'?'Novo pneu':a==='save'&&screen==='drivers'?'Novo motorista':a==='save'&&screen==='freight-routes'?'Nova rota':a==='save'&&screen==='freight-contracts'?'Novo contrato':ACTION_LABELS[a]??a}</button>)}</div></div>
        {screen==='settings'&&<p className="help-banner">As cópias do navegador ficam no armazenamento local deste dispositivo. Para não perder dados ao limpar o navegador, mantenha uma cópia externa conforme sua política de backup.</p>}
        {!filtered.length?<div className="empty-view"><span className="empty-symbol"><Icon name={screen==='settings'?'shield':screen==='reports'?'reports':screen==='work-orders'?'work-orders':screen==='inventory'?'inventory':'fleet'} size={25}/></span><h3>{search?'Nenhum resultado para sua pesquisa':screen==='fleet'?'Sua frota começa aqui':screen==='readings'?'Nenhuma leitura para acompanhar':screen==='work-orders'?'Nenhuma ordem de serviço registrada':screen==='preventive-plans'?'Sem planos preventivos cadastrados':screen==='settings'?'Nenhuma cópia de segurança criada':'Ainda não há registros nesta área'}</h3><p>{search?'Tente outro termo ou limpe a busca para ver todos os registros.':screen==='readings'?'Cadastre primeiro um veículo em Frota e Máquinas. Em seguida, registre suas leituras.':screen==='fleet'?'Cadastre seu primeiro veículo para relacionar leituras, serviços e custos.':screen==='settings'?'Crie uma cópia para poder recuperar os dados salvos neste dispositivo.':'Use a ação acima para iniciar. Os registros salvos aparecerão aqui.'}</p>{search?<button className="secondary empty-action" type="button" onClick={()=>setSearch('')}>Limpar pesquisa</button>:screen==='readings'?<button className="secondary empty-action" type="button" onClick={()=>navigate('fleet')}>Ir para Frota e Máquinas <Icon name="arrow" size={16}/></button>:null}</div>:
        <div className="table-scroll"><table><caption className="sr-only">{title} — {filtered.length} registros</caption><thead><tr>{(columns[screen]??[]).map(([key,label])=><th key={key}>{label}</th>)}<th>Detalhes</th></tr></thead><tbody>{filtered.map(row=><tr key={recordId(row)} className={chosen===recordId(row)?'selected-row':''}><React.Fragment>{(columns[screen]??[]).map(([key])=><td key={key}><span className={key==='status'||key==='due.due'?'status-pill '+((key==='due.due'&&columnValue(row,key))||(['cancelled','attention','inactive'].includes(columnValue(row,key)))?'status-danger':(['authorized','in-progress','pending','in-transit','planned'].includes(columnValue(row,key)))?'status-progress':(['completed','ok','active'].includes(columnValue(row,key)))?'status-good':''):''}>{formatValue(columnValue(row,key),key)}</span></td>)}</React.Fragment><td><button className="row-action" onClick={()=>{setChosen(chosen===recordId(row)?null:recordId(row));setPanel(null);setMessage(null)}} aria-label={'Ver detalhes de '+recordId(row)} type="button">{chosen===recordId(row)?'Ocultar':'Ver detalhes'} <Icon name="chevron" size={15}/></button></td></tr>)}</tbody></table></div>}
@@ -251,6 +286,9 @@ function App(){
           <div><h4>Despesas lançadas</h4>{(unwrap(selected).expenses??[]).length?<ol>{unwrap(selected).expenses.map(x=><li key={x.id}>{x.description} — {brl(x.amountMinor)} ({x.category})</li>)}</ol>:<p>Nenhuma despesa lançada.</p>}</div>
          </div>
         </section>}
+        {screen==='equipment'&&selected&&<section className="freight-detail"><h3>Histórico de inspeções</h3>{(unwrap(selected).inspections??[]).length?<ol>{unwrap(selected).inspections.map(i=><li key={i.id}>{shortDate(i.performedAt)} · {formatValue(i.result,'inspectionStatus')} · {i.inspector} — {i.notes}</li>)}</ol>:<p>Nenhuma inspeção registrada.</p>}</section>}
+        {screen==='equipment-plans'&&selected&&<section className="freight-detail"><h3>Histórico de manutenção</h3>{(unwrap(selected).history??[]).length?<ol>{unwrap(selected).history.map(i=><li key={i.id}>{shortDate(i.occurredAt)} · {i.hourmeter} h · {i.notes} · {brl(i.costMinor)}</li>)}</ol>:<p>Nenhum serviço registrado.</p>}</section>}
+        {screen==='service-orders'&&selected&&<CommercialEvidence key={recordId(selected)} backend={backend} auth={auth} record={selected} onChanged={async()=>{setData(await backend.load({screenId:screen,auth}));setRefresh(n=>n+1)}}/>}
         {screen==='work-orders'&&selected&&<p className="help-banner">As ações disponíveis seguem a etapa atual da OS. Para avançar, autorize, inicie e conclua a ordem conforme seu estado.</p>}
         {screen==='freights'&&<p className="help-banner">Use veículos e motoristas cadastrados. Despesas entram no financeiro canônico. O resultado é estimado sobre o valor contratado, não o recebido.</p>}
        {screen==='inventory'&&<div className="footer-actions">{['receive','consume','reserve','release'].map(a=><button key={a} type="button" className="secondary" onClick={()=>openAction(a)}>{ACTION_LABELS[a]}</button>)}</div>}
@@ -260,8 +298,8 @@ function App(){
    </div>
    {panel&&<div className="overlay" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)closePanel()}}><section className="form-panel" role="dialog" aria-modal="true" aria-labelledby="form-heading"><div className="form-head"><div><span className="eyebrow">ALTERAR DADOS</span><h2 id="form-heading">{actionTitle(screen,panel,selected)}</h2><p>{selected?'Registro: '+recordId(selected):'Preencha os campos e confirme a ação.'}</p></div><button className="close" aria-label="Fechar formulário" type="button" disabled={busy} onClick={closePanel}><Icon name="close" size={19}/></button></div>
     <form onSubmit={submitAction}><div className="field-grid">{actionFields.length? actionFields.map(field=><label key={field.key} className={field.type==='textarea'?'wide-field':''}><span>{field.label}{field.required?' *':''}</span>{field.type==='textarea'?<textarea rows={4} value={draft[field.key]??''} onChange={e=>setDraft(d=>({...d,[field.key]:e.target.value}))}/>:
-       field.type==='select'?<select value={draft[field.key]??''} required={field.required} onChange={e=>setDraft(d=>({...d,[field.key]:e.target.value,...(field.key==='trigger.metric'?{'trigger.baseline':''}:{})}))}>{!field.options?.length&&<option value="">Nenhuma opção disponível</option>}{(field.options??[]).map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select>:
-       <input data-testid={'field-'+field.key.replaceAll('.','-')} type={field.type==='baseline'?(draft['trigger.metric']==='calendar-days'?'date':'number'):field.type==='money'||field.type==='number'?'number':field.type==='date'?'date':'text'} step={field.type==='money'?'0.01':field.type==='number'||field.type==='baseline'?'any':undefined} min={field.min} required={field.required} readOnly={field.readOnly} placeholder={field.placeholder} value={draft[field.key]??''} onChange={e=>setDraft(d=>({...d,[field.key]:e.target.value}))}/>
+       field.type==='select'?<select data-testid={'field-'+field.key.replaceAll('.','-')} value={draft[field.key]??''} required={field.required} onChange={e=>setDraft(d=>({...d,[field.key]:e.target.value,...(field.key==='trigger.metric'?{'trigger.baseline':''}:{})}))}>{!field.options?.length&&<option value="">Nenhuma opção disponível</option>}{(field.options??[]).map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select>:
+       <input data-testid={'field-'+field.key.replaceAll('.','-')} type={field.type==='baseline'?(draft['trigger.metric']==='calendar-days'?'date':'number'):field.type==='money'||field.type==='number'?'number':field.type==='date'?'date':field.type==='datetime-local'?'datetime-local':'text'} step={field.type==='money'?'0.01':field.type==='number'||field.type==='baseline'?'any':undefined} min={field.min} required={field.required} readOnly={field.readOnly} placeholder={field.placeholder} value={draft[field.key]??''} onChange={e=>setDraft(d=>({...d,[field.key]:e.target.value}))}/>
        }</label>):<p className="wide-field">Esta operação não exige informações adicionais.</p>}</div>
        {isDestructive(screen,panel)&&<p className="destructive-note">A operação pode alterar dados existentes. Haverá uma confirmação antes de executar.</p>}
        {error&&<p className="error-text" role="alert">{error}</p>}

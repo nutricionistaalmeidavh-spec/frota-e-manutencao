@@ -24,7 +24,7 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Testar contratos, Agro, canonicidade e build web
         run: npm run check
-      - name: Validar 11 telas, 21 acoes e persistencia
+      - name: Validar contrato de telas, acoes e persistencia
         run: npm run qa:surface
       - name: Preparar Chromium
         run: npx playwright install chromium

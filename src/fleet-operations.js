@@ -114,6 +114,7 @@ export function createOperationalServices({fleet,finance,orders,inventory,assert
    create:async input=>{
     await assertVehicle(input.assetId);
     if(input.supplierPartyId&&!await fleet.suppliers.get(input.supplierPartyId))fail('Fornecedor não encontrado.');
+    if(input.driverPartyId&&!await fleet.drivers.get(input.driverPartyId))fail('Motorista não encontrado.');
     const fuel=createFleetFueling(input);
     return fleet.fuelings.save(fuel,{expectedVersion:0});
    }

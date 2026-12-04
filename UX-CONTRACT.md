@@ -32,7 +32,7 @@
 
 ## Revisão de aceitação
 1. `npm run check` (contratos + dados + compilação React).
-2. `npm run qa:surface` (19 telas / 37 ações).
+2. `npm run qa:surface` (26 telas / 53 ações).
 3. `npm run qa:web` (registro, leitura, backup após reload, mobile, screenshots).
 4. `npm run build:win` antes de entregar um instalador.
 5. Homologação com banco legado permanece separada e condicionada ao arquivo real de origem. QA de UI não substitui certificação de migração.

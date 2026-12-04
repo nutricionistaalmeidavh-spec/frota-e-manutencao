@@ -36,8 +36,15 @@
     "schedule",
     "inventory",
     "checklists",
+    "customers",
+    "service-team",
+    "equipment",
+    "equipment-plans",
+    "service-orders",
+    "receivables",
     "finance",
     "reports",
+    "fleet-import",
     "settings"
   ],
   "actions": {
@@ -112,6 +119,36 @@
       "save"
     ],
     "suppliers": [
+      "save"
+    ],
+    "customers": [
+      "save"
+    ],
+    "equipment": [
+      "save",
+      "inspect"
+    ],
+    "service-orders": [
+      "create",
+      "authorize",
+      "start",
+      "complete",
+      "cancel",
+      "revise",
+      "attach"
+    ],
+    "receivables": [
+      "settle"
+    ],
+    "fleet-import": [
+      "preview",
+      "apply"
+    ],
+    "equipment-plans": [
+      "save",
+      "perform"
+    ],
+    "service-team": [
       "save"
     ]
   }
