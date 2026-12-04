@@ -201,14 +201,17 @@ test('gravar sistema completo e emitir relatórios',async({browser},info)=>{
  await expect(page.getByRole('cell',{name:'Em movimento',exact:true}).first()).toBeVisible();
  await expect(page.getByRole('cell',{name:'Parado',exact:true})).toBeVisible();
  const mapPath='qa-artifacts/film-map/ribeirao-preto.pmtiles';
- try{await access(mapPath);await page.getByText('Mapa offline (.pmtiles)',{exact:true}).click();await page.getByLabel('Selecionar mapa local').setInputFiles(mapPath);await pause(2500);}catch(e){console.warn('[GPS] mapa base local indisponível:',e.message);}
+ await access(mapPath);await page.getByText('Mapa offline (.pmtiles)',{exact:true}).click();await page.getByLabel('Selecionar mapa local').setInputFiles(mapPath);await expect(page.getByText('Mapa offline (.pmtiles) · configurado',{exact:true})).toBeVisible();await expect(page.locator('.maplibregl-canvas')).toBeVisible();await pause(2500);
  await page.getByText('Localização da frota',{exact:true}).scrollIntoViewIfNeeded();await pause(8500);
  await page.getByRole('button',{name:vehicles[0].plate,exact:true}).click();
  const local=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
  await page.getByLabel('Até',{exact:true}).fill(local(new Date(Date.now()+120000)));
  await page.getByRole('button',{name:'Consultar trajeto',exact:true}).click();
- await expect(page.getByText(/\\d+ posições ·/)).toBeVisible();
+ await expect(page.getByText(/\d+ posições ·/)).toBeVisible({timeout:15000});
+ console.log('[GPS] histórico na interface:',await page.getByText(/\d+ posições ·/).innerText());
  await page.getByRole('button',{name:'Reproduzir',exact:true}).click();await pause(4000);
+ await expect(page.getByText('Mapa base indisponível. As posições continuam na tabela.',{exact:true})).toHaveCount(0);
+ await expect(page.getByText('WebGL não disponível. Consulte as coordenadas na tabela.',{exact:true})).toHaveCount(0);
  await page.getByText('Localização da frota',{exact:true}).scrollIntoViewIfNeeded();await pause(5000);
  if(gpsError)throw gpsError;
  console.log('[GPS] navegação, mapa e histórico validados');
