@@ -4,14 +4,16 @@ on:
     branches: [main]
     paths:
       - 'tests/e2e/vehicle-film.spec.mjs'
+      - 'tooling/recover-film-photos.py'
       - '.github/workflows/vehicle-film.yml'
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   film:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,10 +24,54 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
       - run: npm run build:web
-      - name: Gravar fluxo real
+      - name: Recuperar fotos da execução anterior
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47403975394
+          name: ficha-veiculo-video
+          path: qa-artifacts/previous-film
+      - name: Preparar e conferir fotografias locais
+        timeout-minutes: 2
+        run: |
+          mkdir -p qa-artifacts/film-photos
+          python3 tooling/recover-film-photos.py qa-artifacts/previous-film qa-artifacts/film-photos
+          photo() {
+            local target="qa-artifacts/film-photos/$1.jpg"
+            if [ ! -s "$target" ]; then
+              echo "Preparando $1 antes da captura"
+              curl --fail --location --max-time 20 --user-agent 'ArtiSys-Frota-QA/1.0' "$2" -o "$target"
+            fi
+          }
+          photo MUNCK-01 'https://upload.wikimedia.org/wikipedia/commons/0/0a/Scania_G_Nextgen_crane_truck_in_Sweden.jpg'
+          photo MUNCK-02 'https://upload.wikimedia.org/wikipedia/commons/e/e4/Mercedes-Benz_Atego_%28P1032721%29.jpg'
+          photo MUNCK-03 'https://upload.wikimedia.org/wikipedia/commons/5/53/MB_Arocs_2646_Kipper_mit_Ladekran_%28Berlin%2C_2026%29.jpg'
+          python3 - <<'PY'
+          import hashlib, pathlib
+          files = sorted(pathlib.Path('qa-artifacts/film-photos').glob('*.jpg'))
+          assert len(files) == 3
+          hashes = []
+          for p in files:
+              data = p.read_bytes()
+              assert data.startswith(b'\xff\xd8\xff') and len(data) > 1000, p
+              hashes.append(hashlib.sha256(data).hexdigest())
+              print(p.name, len(data), hashes[-1][:12])
+          assert len(set(hashes)) == 3, 'Fotos duplicadas'
+          PY
+      - name: Preparar banco e gravar fluxo real
+        timeout-minutes: 4
         env:
           FROTA_FILM: '1'
         run: npx playwright test tests/e2e/vehicle-film.spec.mjs --workers=1
+      - name: Publicar fotos preparadas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ficha-veiculo-fotos
+          path: qa-artifacts/film-photos/
+          retention-days: 14
+          if-no-files-found: warn
       - name: Publicar vídeo e créditos
         if: always()
         uses: actions/upload-artifact@v4
