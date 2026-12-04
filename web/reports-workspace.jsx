@@ -6,10 +6,10 @@ const fmt=(k,v)=>v==null?'—':typeof v==='number'?(k.endsWith('Minor')?new Intl
 const currentOnly=new Set(['stock-position','preventive-status','tire-history']);
 const stock=new Set(['stock-position','stock-movement']);
 function downloadFile(r){const bytes=Uint8Array.from(atob(r.contentBase64),c=>c.charCodeAt(0)),url=URL.createObjectURL(new Blob([bytes],{type:r.mimeType}));const a=document.createElement('a');a.href=url;a.download=r.filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-export function ReportsWorkspace({backend,auth,initial,initialAssetId,navigate}){
+export function ReportsWorkspace({backend,auth,initial}){
  const [catalog,setCatalog]=useState(initial?.catalog??[]),[issued,setIssued]=useState(initial?.issued??[]),[favorites,setFavorites]=useState(initial?.favorites??[]),[vehicles,setVehicles]=useState([]),[draft,setDraft]=useState(blank),[preview,setPreview]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[name,setName]=useState(''),[page,setPage]=useState(0),[customColumns,setCustomColumns]=useState([]);
- const [tab,setTab]=useState(initialAssetId?'dossier':'reports');
- const canDossier=catalog.some(r=>r.type==='vehicle-profit'),canEdit=auth?.roles?.some(r=>['admin','fleet-manager'].includes(r));
+ const [tab,setTab]=useState('reports');
+ const canDossier=catalog.some(r=>r.type==='vehicle-profit');
  const definition=catalog.find(r=>r.type===draft.type);
  const update=(key,value)=>{setDraft(d=>({...d,[key]:value}));setPreview(null);setPage(0);setCustomColumns([]);setError('');};
  async function refresh(){const r=await backend.load({screenId:'reports',auth});setCatalog(r.catalog??[]);setIssued(r.issued??[]);setFavorites(r.favorites??[]);return r;}
@@ -23,8 +23,8 @@ export function ReportsWorkspace({backend,auth,initial,initialAssetId,navigate})
  return <section className="content-panel reporting-center" aria-label="Central de relatórios">
   <header className="reporting-head"><div><p className="eyebrow">CENTRAL GERENCIAL</p><h2>Relatórios e exportações</h2><p>Consulte os dados de origem, confira os resultados e emita arquivos localmente.</p></div><span className="reporting-count">{catalog.length} relatórios</span></header>
   {error&&<p role="alert" className="reporting-error">{error}</p>}
-  {canDossier&&<div className="reporting-actions"><button type="button" className={tab==='reports'?'primary':'secondary'} onClick={()=>setTab('reports')}>Relatórios</button><button type="button" className={tab==='dossier'?'primary':'secondary'} onClick={()=>setTab('dossier')}>Dossiê 360°</button></div>}
-  {tab==='dossier'&&canDossier?<DossierWorkspace backend={backend} auth={auth} vehicles={vehicles} initialAssetId={initialAssetId} navigate={navigate} canEdit={canEdit} onIssued={refresh}/>:<>
+  {canDossier&&<div className="reporting-actions"><button type="button" className={tab==='reports'?'primary':'secondary'} onClick={()=>setTab('reports')}>Relatórios</button><button type="button" className={tab==='dossier'?'primary':'secondary'} onClick={()=>setTab('dossier')}>Emissão de fichas</button></div>}
+  {tab==='dossier'&&canDossier?<DossierWorkspace backend={backend} auth={auth} vehicles={vehicles} onIssued={refresh}/>:<>
   <form onSubmit={e=>{e.preventDefault();run('preview',{...draft,columns:undefined},r=>{setPreview(r);setPage(0)})}}>
    <fieldset disabled={busy} className="reporting-filters">
    <label className="reporting-wide">Tipo de relatório<select value={draft.type} onChange={e=>selectType(e.target.value)} required><option value="">Selecione</option>{catalog.map(r=><option key={r.type} value={r.type}>{r.title}</option>)}</select></label>
