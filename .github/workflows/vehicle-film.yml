@@ -13,7 +13,7 @@ permissions:
 jobs:
   film:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,6 +21,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Iniciar Traccar e PostgreSQL isolados
+        timeout-minutes: 4
+        run: docker compose -f qa/tracking-compose.yml up -d
+      - name: Instalar conversor MP4
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
       - run: npm run build:web
@@ -58,8 +63,16 @@ jobs:
               print(p.name, len(data), hashes[-1][:12])
           assert len(set(hashes)) == 3, 'Fotos duplicadas'
           PY
+      - name: Preparar mapa offline de Ribeirão Preto
+        timeout-minutes: 2
+        continue-on-error: true
+        run: |
+          mkdir -p qa-artifacts/film-map
+          curl --fail --location --max-time 25 https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz -o /tmp/pmtiles.tar.gz
+          tar -xzf /tmp/pmtiles.tar.gz -C /tmp pmtiles
+          PATH="/tmp:$PATH" node tooling/prepare-demo-map.mjs https://build.protomaps.com/20261116.pmtiles qa-artifacts/film-map/ribeirao-preto.pmtiles
       - name: Preparar banco e gravar fluxo real
-        timeout-minutes: 7
+        timeout-minutes: 10
         env:
           FROTA_FILM: '1'
         run: npx playwright test tests/e2e/vehicle-film.spec.mjs --workers=1
@@ -120,3 +133,6 @@ jobs:
           path: test-results/
           retention-days: 14
           if-no-files-found: error
+      - name: Descartar servidor GPS de demonstração
+        if: always()
+        run: docker compose -f qa/tracking-compose.yml down -v --remove-orphans
