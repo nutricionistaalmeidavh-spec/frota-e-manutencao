@@ -272,7 +272,7 @@ function App(){
        {screen==='overview'&&<button className="primary" type="button" onClick={()=>navigate('fleet')}>Gerenciar frota <Icon name="arrow" size={16}/></button>}
       </section>
       {help&&<div className="p4-help" role="region" aria-label="Ajuda contextual">{screenHelp[screen]}</div>}
-      {screen==='settings'&&<><section className="content-panel profile-settings"><h2>Perfil da operação</h2><ProfileSwitch profile={profile} onChange={setProfile}/></section><CompanySettings company={data?.company} backend={backend} auth={auth} onSaved={()=>setRefresh(n=>n+1)}/><MobileAccess auth={auth}/></>}
+      {screen==='settings'&&<><section className="content-panel profile-settings"><h2>Perfil da operação</h2><ProfileSwitch profile={profile} onChange={setProfile}/></section>{data!==null&&<CompanySettings company={data.company} backend={backend} auth={auth} onSaved={()=>setRefresh(n=>n+1)}/>}<MobileAccess auth={auth}/></>}
       {message&&<div className="notice notice-success" role="status">{message.text}<button type="button" aria-label="Fechar aviso" onClick={()=>setMessage(null)}>×</button></div>}
       {error&&!panel&&<div className="notice notice-error" role="alert">{error}<button type="button" aria-label="Fechar erro" onClick={()=>setError('')}>×</button></div>}
       {data===null?<LoadingSkeleton/>:<>
