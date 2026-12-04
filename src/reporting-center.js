@@ -57,7 +57,7 @@ const formats={csv:'text/csv;charset=utf-8',xlsx:'application/vnd.openxmlformats
 export function createReportingCenter({persistence,buildData,getCompany,security}){
  const issued='issued-documents',favorites='reporting.favorites';
  const financeAllowed=ctx=>!ctx?.actor||security.canAccess(ctx.actor.roles,'finance:read');
- const allowed=(type,ctx)=>!isFinancialReport(type)||financeAllowed(ctx);
+ const allowed=(type,ctx)=>(!isFinancialReport(type)||financeAllowed(ctx))&&(!['stock-position','stock-movement'].includes(type)||!ctx?.actor||security.canAccess(ctx.actor.roles,'inventory:read'));
  const verify=(type,ctx)=>{if(!Object.hasOwn(REPORT_CATALOG,type)||!allowed(type,ctx))throw Error('Permissão insuficiente ou relatório inválido.');};
  const publicRecord=r=>{const {contentBase64,...p}=r.payload??r;return {...p,downloadable:typeof contentBase64==='string'}};
  const userId=ctx=>ctx?.actor?.id??'local-admin';
@@ -66,7 +66,7 @@ export function createReportingCenter({persistence,buildData,getCompany,security
   verify(i.type,ctx);const format=i.format??'pdf';if(!Object.hasOwn(formats,format))throw Error('Formato inválido.');
   const data=await buildData(i),company=await getCompany();
   const bytes=format==='csv'?new TextEncoder().encode(brazilianCsv(data)):format==='xlsx'?await workbook(data,company):await pdf(data,company);
-  const id=crypto.randomUUID(),rec={id,productId:'fleet-maintenance',type:data.type,format,title:data.title,sha256:await hash(bytes),size:bytes.byteLength,issuedAt:new Date().toISOString(),metadata:data.filters,actorId:userId(ctx),filename:data.type+'-'+id.slice(0,8)+'.'+format,mimeType:formats[format],contentBase64:encode(bytes)};
+  const id=crypto.randomUUID(),rec={id,productId:'fleet-maintenance',type:data.type,format,title:data.title,sha256:await hash(bytes),size:bytes.byteLength,issuedAt:new Date().toISOString(),metadata:{...data.filters,columns:data.columns},actorId:userId(ctx),filename:data.type+'-'+id.slice(0,8)+'.'+format,mimeType:formats[format],contentBase64:encode(bytes)};
   await persistence.putRecord(issued,id,rec,{expectedVersion:0});return {...publicRecord(rec),contentBase64:rec.contentBase64};
  }
  async function issueLegacy(csv,id,filters,ctx){
@@ -75,7 +75,9 @@ export function createReportingCenter({persistence,buildData,getCompany,security
  await persistence.putRecord(issued,rec.id,rec,{expectedVersion:0});return publicRecord(rec);
  }
  async function download(i,ctx){const r=await persistence.getRecord(issued,String(i.id??''));if(!r)throw Error('Emissão não encontrada.');verify(r.payload.type,ctx);if(!r.payload.contentBase64)throw Error('Emissão antiga sem arquivo original armazenado.');const b=Buffer.from(r.payload.contentBase64,'base64');if(await hash(b)!==r.payload.sha256)throw Error('Arquivo emitido corrompido.');return r.payload;}
- async function saveFavorite(i,ctx){verify(i.type,ctx);const filters=validateReportInput(i),name=String(i.name??'').trim();if(!name||name.length>100)throw Error('Informe um nome de até 100 caracteres.');const id=crypto.randomUUID(),rec={id,name,filters,userId:userId(ctx)};await persistence.putRecord(favorites,id,rec,{expectedVersion:0});return rec;}
+ async function saveFavorite(i,ctx){verify(i.type,ctx);const filters=validateReportInput(i);
+ if(i.columns!=null){if(!Array.isArray(i.columns)||!i.columns.length||new Set(i.columns).size!==i.columns.length||i.columns.some(c=>!REPORT_CATALOG[i.type].columns.includes(c)))throw Error('Colunas inválidas.');filters.columns=i.columns;}
+ const name=String(i.name??'').trim();if(!name||name.length>100)throw Error('Informe um nome de até 100 caracteres.');const id=crypto.randomUUID(),rec={id,name,filters,userId:userId(ctx)};await persistence.putRecord(favorites,id,rec,{expectedVersion:0});return rec;}
  async function removeFavorite(i,ctx){const r=await persistence.getRecord(favorites,String(i.id??''));if(!r||r.payload.userId!==userId(ctx))throw Error('Favorito não encontrado.');await persistence.softDeleteRecord(favorites,r.id,{expectedVersion:r.version});return {removed:true};}
  async function load(ctx){return {catalog:Object.entries(REPORT_CATALOG).filter(([type])=>allowed(type,ctx)).map(([type,d])=>({type,...d})),issued:(await persistence.listRecords(issued)).filter(r=>allowed(r.payload.type,ctx)).map(r=>({...r,payload:publicRecord(r)})),favorites:(await persistence.listRecords(favorites)).map(r=>r.payload).filter(r=>r.userId===userId(ctx)&&allowed(r.filters.type,ctx))};}
  return {preview,emit,issueLegacy,download,saveFavorite,removeFavorite,load};
