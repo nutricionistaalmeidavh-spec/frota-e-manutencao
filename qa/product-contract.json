@@ -37,6 +37,7 @@
     "inventory",
     "checklists",
     "customers",
+    "service-team",
     "equipment",
     "equipment-plans",
     "service-orders",
@@ -124,7 +125,8 @@
       "save"
     ],
     "equipment": [
-      "save"
+      "save",
+      "inspect"
     ],
     "service-orders": [
       "create",
@@ -145,6 +147,9 @@
     "equipment-plans": [
       "save",
       "perform"
+    ],
+    "service-team": [
+      "save"
     ]
   }
 }
