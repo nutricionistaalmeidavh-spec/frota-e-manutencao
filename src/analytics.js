@@ -13,7 +13,7 @@ export function fuelConsumption(fuel){
  return ordered.map(x=>{
   let s=state.get(x.assetId),traveledKm=null,kmPerLiter=null;
   const km=Number(x.odometer),liters=Number(x.liters);
-  if(!Number.isFinite(km)||km<0||!Number.isFinite(liters)||liters<=0||!validDate(x.occurredAt)){state.delete(x.assetId);return {...x,traveledKm,kmPerLiter}}
+  if(x.odometer==null||!Number.isFinite(km)||km<0||!Number.isFinite(liters)||liters<=0||!validDate(x.occurredAt)){state.delete(x.assetId);return {...x,traveledKm,kmPerLiter}}
   if(s&&(km<s.last||ts(x.occurredAt)<=s.time)){state.delete(x.assetId);s=null}
   if(s){s.liters+=liters;s.last=km;s.time=ts(x.occurredAt);if(x.fullTank===true&&km>s.start&&s.liters>0){traveledKm=km-s.start;kmPerLiter=Number((traveledKm/s.liters).toFixed(2))}}
   if(x.fullTank===true)state.set(x.assetId,{start:km,last:km,liters:0,time:ts(x.occurredAt)});
