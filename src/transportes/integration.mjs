@@ -78,14 +78,14 @@ export function createTransportIntegration({persistence,fleet,finance}){
     const id=identity(input.expenseId);if(!id)throw new Error('Identificador da despesa obrigatório.');
     if(await finance.get(id,{includeDeleted:true}))throw new Error('Despesa já existente. Não foi duplicada.');
     const amountMinor=Number(input.amountMinor);
-    const entry=createFinancialEntry({id,direction:'expense',amountMinor,description:identity(input.description),allocation:{kind:'freight',id:current.payload.id},metadata:{freightId:current.payload.id,vehicleAssetId:current.payload.vehicleAssetId,category:identity(input.category)}});
+    const entry=createFinancialEntry({id,direction:'expense',amountMinor,description:identity(input.description),allocation:{kind:'freight',id:current.payload.id},metadata:{freightId:current.payload.id,vehicleAssetId:current.payload.vehicleAssetId,category:identity(input.category),occurredAt:new Date().toISOString()}});
     return finance.save(entry,{expectedVersion:0});
    }
   }}
  };
  async function reportRows(){
   const records=(await screens.freights.load()).rows;
-  return records.map(r=>({id:r.payload.id,vehicleAssetId:r.payload.vehicleAssetId??'',driverPartyId:r.payload.driverPartyId??'',origin:r.payload.origin,destination:r.payload.destination,status:r.payload.status,priceMinor:r.payload.priceMinor,expenseMinor:r.payload.expenseMinor,marginMinor:r.payload.marginMinor,distanceKm:r.payload.distanceKm??0}));
+  return records.map(r=>({id:r.payload.id,vehicleAssetId:r.payload.vehicleAssetId??'',driverPartyId:r.payload.driverPartyId??'',origin:r.payload.origin,destination:r.payload.destination,status:r.payload.status,priceMinor:r.payload.priceMinor,expenseMinor:r.payload.expenseMinor,marginMinor:r.payload.marginMinor,distanceKm:r.payload.distanceKm??0,completedAt:r.payload.completedAt,departedAt:r.payload.departedAt,createdAt:r.payload.createdAt}));
  }
  async function dashboard(){
   const records=(await screens.freights.load()).rows.map(x=>x.payload);
