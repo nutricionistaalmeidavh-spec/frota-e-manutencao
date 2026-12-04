@@ -14,4 +14,5 @@ const updates=Object.freeze({
   }
 });
 const mobile=Object.freeze(Object.fromEntries(['status','start','newCode','stop'].map(name=>[name,auth=>ipcRenderer.invoke('artisys:mobile:'+name,{auth})])));
-contextBridge.exposeInMainWorld('artisys',Object.freeze({...backend,updates,mobile}));
+const tracking=Object.freeze({configure:(auth,input)=>ipcRenderer.invoke('artisys:tracking:configure',{auth,input}),service:(auth,action)=>ipcRenderer.invoke('artisys:tracking:service',{auth,action}),panel:auth=>ipcRenderer.invoke('artisys:tracking:panel',{auth})});
+contextBridge.exposeInMainWorld('artisys',Object.freeze({...backend,updates,mobile,tracking}));
