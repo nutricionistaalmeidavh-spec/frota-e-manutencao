@@ -20,13 +20,13 @@ export function inPeriod(date,bounds){const n=ts(date);return Number.isFinite(n)
 export function fuelConsumption(fuel){
  const state=new Map(),ordered=[...fuel].sort((a,b)=>String(a.occurredAt).localeCompare(String(b.occurredAt))||a.odometer-b.odometer||String(a.id).localeCompare(String(b.id)));
  return ordered.map(x=>{
-  let s=state.get(x.assetId),traveledKm=null,kmPerLiter=null;
+  let s=state.get(x.assetId),traveledKm=null,kmPerLiter=null,cycleLiters=null;
   const km=Number(x.odometer),liters=Number(x.liters);
   if(x.odometer==null||!Number.isFinite(km)||km<0||!Number.isFinite(liters)||liters<=0||!validDate(x.occurredAt)){state.delete(x.assetId);return {...x,traveledKm,kmPerLiter}}
   if(s&&(km<s.last||ts(x.occurredAt)<=s.time)){state.delete(x.assetId);s=null}
-  if(s){s.liters+=liters;s.last=km;s.time=ts(x.occurredAt);if(x.fullTank===true&&km>s.start&&s.liters>0){traveledKm=km-s.start;kmPerLiter=Number((traveledKm/s.liters).toFixed(2))}}
+  if(s){s.liters+=liters;s.last=km;s.time=ts(x.occurredAt);if(x.fullTank===true&&km>s.start&&s.liters>0){traveledKm=km-s.start;cycleLiters=s.liters;kmPerLiter=Number((traveledKm/s.liters).toFixed(2))}}
   if(x.fullTank===true)state.set(x.assetId,{start:km,last:km,liters:0,time:ts(x.occurredAt)});
-  return {...x,traveledKm,kmPerLiter};
+  return {...x,traveledKm,kmPerLiter,cycleLiters};
  });
 }
 export function vehicleEconomics({vehicles=[],entries=[],measurements=[],from,to}={}){
