@@ -30,7 +30,7 @@ export function getActionFields(screen,action,{selected=null,vehicles=[],drivers
  const vehicle=assetChoice(vehicles);
  const billFields=[choice('billingMode','Modalidade',[{value:'fixed',label:'Valor fechado'},{value:'hour',label:'Por hora'},{value:'day',label:'Por diária'},{value:'km',label:'Por km'}],{required:true}),money('rateMinor','Tarifa (R$)',{required:true,min:0.01}),num('estimatedUnits','Quantidade prevista (1 para fechado)',{required:true,min:0.01})];
  if(screen==='service-orders'&&action==='revise')return billFields;
- if(screen==='equipment-plans'&&action==='save')return [f('id','Código','text',{required:true,readOnly:!!selected}),choice('equipmentId','Equipamento',equipment.map(x=>({value:x.id,label:x.name+' · '+x.assetId})),{required:true}),f('name','Descrição da preventiva','text',{required:true}),choice('metric','Critério',[{value:'hourmeter',label:'Horímetro'},{value:'calendar-days',label:'Dias corridos'}],{required:true}),num('interval','Intervalo',{required:true,min:0.01})];
+ if(screen==='equipment-plans'&&action==='save')return [f('id','Código','text',{required:true,readOnly:!!selected}),choice('equipmentId','Equipamento',equipment.map(x=>({value:x.id,label:x.name+' · '+x.assetId})),{required:true}),f('name','Descrição da preventiva','text',{required:true}),choice('metric','Critério',[{value:'hourmeter',label:'Horímetro'},{value:'calendar-days',label:'Dias corridos'}],{required:true}),num('interval','Intervalo',{required:true,min:0.01}),num('warningLead','Avisar com antecedência (mesma unidade)')];
  if(screen==='equipment-plans'&&action==='perform')return [f('notes','Serviço executado','textarea',{required:true}),money('costMinor','Custo (R$)',{required:true})];
  if(screen==='service-team'&&action==='save')return [f('id','Código','text',{required:true,readOnly:!!selected}),f('name','Nome','text',{required:true}),choice('role','Função',[{value:'operator',label:'Operador'},{value:'helper',label:'Ajudante'},{value:'both',label:'Ambas'}],{required:true}),f('phone','Telefone'),f('qualification','Qualificação'),f('qualificationExpiresAt','Validade da qualificação','date'),choice('active','Ativo',[{value:'yes',label:'Sim'},{value:'no',label:'Não'}])];
  if(screen==='equipment'&&action==='inspect')return [choice('result','Resultado',[{value:'ok',label:'Aprovado'},{value:'attention',label:'Atenção'},{value:'blocked',label:'Bloqueado'}],{required:true}),f('performedAt','Data da inspeção','date',{required:true}),f('inspectionDue','Próxima inspeção','date',{required:true}),f('inspector','Responsável','text',{required:true}),f('notes','Observações','textarea',{required:true})];
@@ -49,7 +49,7 @@ export function getActionFields(screen,action,{selected=null,vehicles=[],drivers
  if(screen==='preventive-plans'&&['create','save'].includes(action))return [
   vehicle,f('name','Nome do plano','text',{required:true,placeholder:'Ex.: Troca de óleo'}),
   choice('trigger.metric','Critério',triggerTypes,{required:true}),
-  num('trigger.interval','Intervalo de manutenção',{required:true,min:0.001}),
+  num('trigger.interval','Intervalo de manutenção',{required:true,min:0.001}),num('metadata.warningLead','Avisar com antecedência (mesma unidade do intervalo)'),
   f('trigger.baseline','Leitura ou data inicial','baseline',{required:true})
  ];
  if(screen==='work-orders'&&action==='create')return [
@@ -80,9 +80,9 @@ export function getActionFields(screen,action,{selected=null,vehicles=[],drivers
  if(screen==='finance'&&action==='addExpense')return [
   vehicle,money('amountMinor','Valor (R$)',{required:true,min:0.01}),
   choice('category','Categoria',[{value:'maintenance',label:'Manutenção'},{value:'fuel',label:'Combustível'},{value:'parts',label:'Peças'},{value:'other',label:'Outros'}]),
-  f('description','Descrição','text',{required:true}),f('dueDate','Vencimento (opcional)','date')
+  f('description','Descrição','text',{required:true}),f('occurredAt','Data da despesa','date'),f('dueDate','Vencimento (opcional)','date'),f('paymentDate','Data do pagamento (se pago)','date'),choice('paymentMethod','Forma de pagamento',[{value:'',label:'Não informado'},{value:'pix',label:'Pix'},{value:'dinheiro',label:'Dinheiro'},{value:'cartao',label:'Cartão'},{value:'boleto',label:'Boleto'},{value:'transferencia',label:'Transferência'},{value:'outro',label:'Outro'}])
  ];
- if(screen==='reports'&&['csv','issue'].includes(action))return [choice('type','Relatório',REPORT_TYPES)];
+ if(screen==='reports'&&['csv','issue'].includes(action))return [choice('type','Relatório',REPORT_TYPES),choice('assetId','Veículo',[{value:'',label:'Todos'},...vehicles.map(v=>({value:v.assetId,label:v.plate+' · '+v.assetId}))]),f('from','De (opcional)','date'),f('to','Até (opcional)','date')];
  if(screen==='drivers'&&action==='save')return [
   f('partyId','Código do motorista','text',{required:true,readOnly:!!selected}),
   f('licenseNumber','Número da CNH','text',{required:true}),
