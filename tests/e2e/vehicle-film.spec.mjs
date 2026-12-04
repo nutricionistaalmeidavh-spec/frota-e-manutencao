@@ -184,17 +184,6 @@ test('gravar sistema completo e emitir relatórios',async({browser},info)=>{
  await page.getByTestId('auth-submit').click();
  const go=async(id,ms=1700)=>{console.log('[gravar] '+id);const nav=page.getByTestId('nav-'+id);await nav.click();await expect(nav).toHaveClass(/on/);await expect(page.locator('main h1')).toBeVisible();await pause(ms);};
  const save=async(button,filename)=>{const event=page.waitForEvent('download',{timeout:15000});await button.click();const item=await event;await item.saveAs(info.outputPath(filename));console.log('[exportação] '+filename);};
- await go('overview',2800);
- await go('fleet',2200);
- await page.getByRole('button',{name:'Ver detalhes de MUNCK-01'}).click();
- const ficha=page.getByRole('region',{name:'Ficha do veículo'});
- await expect(ficha.getByRole('img',{name:'Foto de RTA4C21'})).toBeVisible();await ficha.scrollIntoViewIfNeeded();await pause(2400);
- for(const name of ['Patrimônio','Comparativos','Abastecimentos','Serviços','Financeiro','Documentos','Revisões','Exportações']){
-  console.log('[ficha] '+name);await ficha.getByRole('tab',{name,exact:true}).click();await pause(1500);
- }
- await save(ficha.getByRole('button',{name:'PDF executivo',exact:true}),'Ficha-MUNCK-01.pdf');
- await save(ficha.getByRole('button',{name:'Excel analítico',exact:true}),'Ficha-MUNCK-01.xlsx');
- for(const id of ['schedule','readings','equipment','preventive-plans','work-orders','checklists','inventory','fuelings','documents','customers','service-orders','receivables','finance','payables','analytics'])await go(id);
  await go('tracking',1800);
  await expect(page.getByText('Servidor conectado',{exact:true})).toBeVisible();
  for(const v of vehicles)await expect(page.getByRole('button',{name:v.plate,exact:true})).toBeVisible();
@@ -202,33 +191,49 @@ test('gravar sistema completo e emitir relatórios',async({browser},info)=>{
  await expect(page.getByRole('cell',{name:'Parado',exact:true})).toBeVisible();
  const mapPath='qa-artifacts/film-map/ribeirao-preto.pmtiles';
  await access(mapPath);await page.getByText('Mapa offline (.pmtiles)',{exact:true}).click();await page.getByLabel('Selecionar mapa local').setInputFiles(mapPath);await expect(page.getByText('Mapa offline (.pmtiles) · configurado',{exact:true})).toBeVisible();await expect(page.locator('.maplibregl-canvas')).toBeVisible();await pause(2500);
- await page.getByText('Localização da frota',{exact:true}).scrollIntoViewIfNeeded();await pause(8500);
+ await page.getByText('Mapa offline (.pmtiles) · configurado',{exact:true}).click();
+ await page.getByRole('button',{name:'Mapa em tela cheia',exact:true}).click();await expect(page.locator('.map-expanded')).toBeVisible();await page.getByRole('button',{name:'Centralizar posições',exact:true}).click();await pause(8000);
+ await page.getByRole('button',{name:'Sair da tela cheia',exact:true}).click();
+ await page.getByRole('button',{name:vehicles[0].plate,exact:true}).scrollIntoViewIfNeeded();await pause(2200);
  await page.getByRole('button',{name:vehicles[0].plate,exact:true}).click();
  const local=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
  await page.getByLabel('Até',{exact:true}).fill(local(new Date(Date.now()+120000)));
  await page.getByRole('button',{name:'Consultar trajeto',exact:true}).click();
  await expect(page.getByText(/\d+ posições ·/)).toBeVisible({timeout:15000});
  console.log('[GPS] histórico na interface:',await page.getByText(/\d+ posições ·/).innerText());
- await page.getByRole('button',{name:'Reproduzir',exact:true}).click();await pause(4000);
+ await page.getByText(/\d+ posições ·/).scrollIntoViewIfNeeded();await pause(1800);
+ await page.getByRole('button',{name:'Reproduzir',exact:true}).click();
+ await page.getByRole('button',{name:'Mapa em tela cheia',exact:true}).click();await expect(page.locator('.map-expanded')).toBeVisible();await page.getByRole('button',{name:'Centralizar posições',exact:true}).click();await pause(5500);
+ await page.getByRole('button',{name:'Sair da tela cheia',exact:true}).click();
  await expect(page.getByText('Mapa base indisponível. As posições continuam na tabela.',{exact:true})).toHaveCount(0);
  await expect(page.getByText('WebGL não disponível. Consulte as coordenadas na tabela.',{exact:true})).toHaveCount(0);
- await page.getByText('Localização da frota',{exact:true}).scrollIntoViewIfNeeded();await pause(5000);
+ 
  if(gpsError)throw gpsError;
  console.log('[GPS] navegação, mapa e histórico validados');
+ await go('fleet',1300);
+ await page.getByRole('button',{name:'Ver detalhes de MUNCK-01'}).click();
+ const ficha=page.getByRole('region',{name:'Ficha do veículo'});
+ await expect(ficha.getByRole('img',{name:'Foto de RTA4C21'})).toBeVisible();await ficha.scrollIntoViewIfNeeded();await pause(2400);
+ for(const name of ['Comparativos','Patrimônio','Exportações']){
+  console.log('[ficha] '+name);await ficha.getByRole('tab',{name,exact:true}).click();await pause(1100);
+ }
+ await save(ficha.getByRole('button',{name:'PDF executivo',exact:true}),'Ficha-MUNCK-01.pdf');
+ await save(ficha.getByRole('button',{name:'Excel analítico',exact:true}),'Ficha-MUNCK-01.xlsx');
+ for(const id of ['preventive-plans','service-orders','finance','analytics'])await go(id,1250);
  await go('reports');
  const reports=page.getByRole('region',{name:'Central de relatórios'});
  const catalog=reports.getByLabel('Tipo de relatório');
  for(const type of ['vehicle-profit','financial-detail','maintenance-history','fuel-consumption','commercial-margin']){
   await catalog.selectOption(type);
   await reports.getByRole('button',{name:'Gerar prévia',exact:true}).click();
-  await expect(reports.locator('.reporting-preview')).toBeVisible();await pause(1200);
+  await expect(reports.locator('.reporting-preview')).toBeVisible();await pause(250);
   await save(reports.getByRole('button',{name:'Baixar PDF',exact:true}),type+'.pdf');
   await save(reports.getByRole('button',{name:'Baixar XLSX',exact:true}),type+'.xlsx');
  }
  await reports.getByRole('button',{name:'Emissão de fichas',exact:true}).click();
  await save(reports.getByRole('button',{name:'PDF executivo',exact:true}),'Frota-consolidada.pdf');
  await save(reports.getByRole('button',{name:'Excel analítico',exact:true}),'Frota-consolidada.xlsx');
- await pause(2400);await go('settings');await go('overview',2200);
+ await pause(1000);
  await writeFile(info.outputPath('CREDITOS.txt'),'Dados fictícios e fotografias de referência, redimensionadas.\\n'+vehicles.map(v=>v.credit+' — '+v.source).join('\\n')+'\\nhttps://creativecommons.org/licenses/by-sa/4.0/\\nhttps://creativecommons.org/publicdomain/zero/1.0/');
  }finally{await ctx.close();}
  await video.saveAs(info.outputPath('ArtiSys-Frota-Completo.webm'));
