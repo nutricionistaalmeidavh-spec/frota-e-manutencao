@@ -142,7 +142,8 @@
       "complete",
       "cancel",
       "revise",
-      "attach"
+      "attach",
+      "evidence"
     ],
     "receivables": [
       "settle"
@@ -169,7 +170,8 @@
     ],
     "field": [
       "saveTemplate",
-      "submit"
+      "submit",
+      "logExecution"
     ],
     "freight-receivables": [
       "settle"

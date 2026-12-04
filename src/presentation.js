@@ -71,7 +71,7 @@ async function settlePayable(i){
  if(!Number.isSafeInteger(amountMinor)||amountMinor<=0||amountMinor>entry.payload.balanceMinor)throw Error('Valor excede o saldo ou é inválido.');
  return payments.save({id,entryId:entry.id,assetId:entry.payload.allocation?.kind==='vehicle'?entry.payload.allocation.id:entry.payload.metadata?.vehicleAssetId,amountMinor,paidAt:new Date().toISOString()},{expectedVersion:0});
 }
-async function economics(input={}){
+async function economics({from,to}={}){const input={from,to};
  const [vr,er,fr,tr,jr,mr,eq]=await Promise.all([fleet.vehicles.list(),allFinanceRecords(),fleet.fuelings.list(),persistence.listRecords('freight.orders'),persistence.listRecords('commercial.service-orders'),orders.list(),persistence.listRecords('fleet.equipment')]);
  const vehicles=rows(vr),entries=rows(er),fuel=rows(fr),freights=rows(tr),jobs=rows(jr),maintenance=rows(mr);
  const measurements=fuel.map(x=>({assetId:x.assetId,odometer:x.odometer,occurredAt:x.occurredAt}));

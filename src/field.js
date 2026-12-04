@@ -2,7 +2,6 @@ import {createEntityRepository} from '../shared/core.mjs';
 const required=(v,label,max=200)=>{if(typeof v!=='string'||!v.trim()||v.trim().length>max)throw Error('Informe '+label+' válido.');return v.trim()};
 const iso=v=>{if(typeof v!=='string'||!Number.isFinite(Date.parse(v))||Date.parse(v)>Date.now()+300000)throw Error('Horário de captura inválido.');return new Date(v).toISOString()};
 const digest=async v=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v))),x=>x.toString(16).padStart(2,'0')).join('');
-const stable=x=>JSON.stringify(x,Object.keys(x).sort());
 export function createFieldService({persistence,fleet,checklists,orders}){
  const templates=createEntityRepository(persistence,{collection:'field.templates'});
  const closeouts=createEntityRepository(persistence,{collection:'field.closeouts'});
@@ -26,7 +25,7 @@ export function createFieldService({persistence,fleet,checklists,orders}){
  async function load(context={}){
   const [vehicles,t,work,services,freights,inspections]=await Promise.all([availability(),templates.list(),orders.list(),persistence.listRecords('commercial.service-orders'),persistence.listRecords('freight.orders'),latestInspections()]);
   const jobs=[...work.map(r=>({id:r.id,kind:'maintenance',assetId:r.payload.assetId,title:r.payload.title,status:r.payload.status})),...services.map(r=>({id:r.id,kind:'service',assetId:r.payload.assetId,title:r.payload.description,status:r.payload.status,operator:r.payload.operator,scheduledAt:r.payload.scheduledAt})),...freights.map(r=>({id:r.id,kind:'freight',assetId:r.payload.vehicleAssetId,title:r.payload.cargoDescription,status:r.payload.status,driver:r.payload.driverPartyId}))].filter(active);
-  return {vehicles,templates:t.map(r=>({...r.payload,version:r.version})),jobs,inspections:inspections.map(p=>({id:p.id,assetId:p.assetId,title:p.title,status:p.status,capturedAt:p.capturedAt})),role:context.actor?.roles??[]};
+  const execution=(await closeouts.list()).map(r=>r.payload).sort((a,b)=>b.receivedAt.localeCompare(a.receivedAt)).slice(0,100);return {vehicles,execution,templates:t.map(r=>({...r.payload,version:r.version})),jobs,inspections:inspections.map(p=>({id:p.id,assetId:p.assetId,title:p.title,status:p.status,capturedAt:p.capturedAt})),role:context.actor?.roles??[]};
  }
  async function saveTemplate(i){
   const id=required(i.id,'código'),title=required(i.title,'título'),prior=await templates.get(id);
@@ -50,5 +49,18 @@ export function createFieldService({persistence,fleet,checklists,orders}){
   if(items.some(x=>x.answer==='fail')&&!notes)throw Error('Informe observações sobre a reprovação.');
   return checklists.save({id,assetId,templateId,templateVersion:model.version,title:model.payload.title,items,notes,status:items.some(x=>x.answer==='fail')?'attention':'ok',capturedAt,receivedAt:new Date().toISOString(),actorId,fieldInspection:true,requestHash:signature},{expectedVersion:0});
  }
- return {screens:{field:{kind:'workspace',load,actions:{saveTemplate,submit}}},blocked,availability};
+ async function logExecution(i,context={}){
+  const id=required(i.id,'identificador'),jobId=required(i.jobId,'serviço'),kind=i.jobKind;
+  const collections={service:'commercial.service-orders',maintenance:'maintenance.work-orders',freight:'freight.orders'};
+  if(!Object.hasOwn(collections,kind))throw Error('Tipo de atividade inválido.');
+  const startedAt=iso(i.startedAt),endedAt=iso(i.endedAt),workedHours=(Date.parse(endedAt)-Date.parse(startedAt))/3600000;
+  if(!(workedHours>0&&workedHours<=24))throw Error('Informe um intervalo de até 24 horas.');
+  const notes=required(i.notes,'relato',2000),actorId=context.actor?.id??'local-internal',hash=await digest(JSON.stringify([kind,jobId,startedAt,endedAt,notes,actorId]));
+  const old=await closeouts.get(id);if(old){if(old.payload.requestHash===hash)return old;throw Error('Identificador em conflito.')}
+  const rec=await persistence.getRecord(collections[kind],jobId);if(!rec||!['in-progress','in-transit','completed'].includes(rec.payload.status))throw Error('Atividade precisa estar iniciada.');
+  const job=rec.payload,assetId=job.assetId??job.vehicleAssetId,actualStart=Date.parse(job.startedAt??job.departedAt),actualEnd=Date.parse(job.completedAt??new Date().toISOString());
+  if(Number.isFinite(actualStart)&&Date.parse(startedAt)<actualStart-60000||Number.isFinite(actualEnd)&&Date.parse(endedAt)>actualEnd+60000)throw Error('Horário fora da execução registrada.');
+  return closeouts.save({id,jobId,jobKind:kind,assetId,startedAt,endedAt,workedHours,notes,actorId,receivedAt:new Date().toISOString(),requestHash:hash},{expectedVersion:0});
+ }
+ return {screens:{field:{kind:'workspace',load,actions:{saveTemplate,submit,logExecution}}},blocked,availability};
 }

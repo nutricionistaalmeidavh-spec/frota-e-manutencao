@@ -12,7 +12,7 @@ export function createCommercialServices({persistence,fleet}){
  const people=createEntityRepository(persistence,{collection:'commercial.people'});
  const equipment=createEntityRepository(persistence,{collection:'fleet.equipment'});
  const plans=createEntityRepository(persistence,{collection:'fleet.equipment-plans'});
- const jobs=createEntityRepository(persistence,{collection:'commercial.service-orders'});
+ const jobs=createEntityRepository(persistence,{collection:'commercial.service-orders'});const blobs=createEntityRepository(persistence,{collection:'commercial.evidence-blobs'});
  let tail=Promise.resolve();
  const serial=fn=>{const next=tail.then(fn);tail=next.catch(()=>{});return next};
  async function save(repo,i,make){
@@ -106,7 +106,7 @@ export function createCommercialServices({persistence,fleet}){
     const quote=billing(i);
     return jobs.save({id,customerId,assetId,equipmentId,description:str(i.description,'serviço'),address:str(i.address,'endereço'),operator:operatorRecord?.name??str(i.operator,'operador'),operatorId,helperIds,helpers:helpers.length?helpers.join(', '):optional(i.helpers),scheduledAt,scheduledEnd,...quote,status:'draft',createdAt:new Date().toISOString(),settlements:[]},{expectedVersion:0});
    }),
-   attach:i=>serial(()=>mutate(i,p=>{
+   attach:i=>serial(()=>mutate(i,async p=>{
     status(p,'in-progress');
     if(!['photo','signature'].includes(i.kind))throw Error('Tipo de evidência inválido.');
     if(typeof i.data!=='string'||i.data.length>100000||!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(i.data))throw Error('Imagem inválida ou acima do limite.');
@@ -117,8 +117,13 @@ export function createCommercialServices({persistence,fleet}){
     const evidence=p.evidence??[];
     if(i.kind==='photo'&&evidence.filter(e=>e.kind==='photo').length>=5)throw Error('Limite de cinco fotos por OS.');
     if(i.kind==='signature'&&evidence.some(e=>e.kind==='signature'))throw Error('Assinatura já registrada.');
-    return {...p,evidence:[...evidence,{id:crypto.randomUUID(),kind:i.kind,data:i.data,signer:i.kind==='signature'?str(i.signer,'nome do assinante'):null,createdAt:new Date().toISOString()}]};
+    const signer=i.kind==='signature'?str(i.signer,'nome do assinante'):null;
+    const sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(i.data))),x=>x.toString(16).padStart(2,'0')).join('');
+    const blobId=p.id+':'+sha256;
+    if(!await blobs.get(blobId))await blobs.save({id:blobId,orderId:p.id,assetId:p.assetId,sha256,data:i.data},{expectedVersion:0});
+    return {...p,evidence:[...evidence,{id:crypto.randomUUID(),kind:i.kind,blobId,sha256,signer,createdAt:new Date().toISOString()}]};
    })),
+   evidence:async i=>{const p=must(await jobs.get(str(i.id,'ordem')),'Ordem comercial').payload;return Promise.all((p.evidence??[]).map(async e=>{if(e.data)return e;const b=must(await blobs.get(e.blobId),'Evidência').payload;if(b.orderId!==p.id||b.sha256!==e.sha256)throw Error('Evidência incompatível.');const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(b.data))),x=>x.toString(16).padStart(2,'0')).join('');if(hash!==e.sha256)throw Error('Evidência corrompida.');return {...e,data:b.data}}))},
    revise:i=>serial(()=>mutate(i,p=>{status(p,'draft');return {...p,...billing(i)}})),
    authorize:i=>serial(()=>mutate(i,async p=>{
     status(p,'draft');
