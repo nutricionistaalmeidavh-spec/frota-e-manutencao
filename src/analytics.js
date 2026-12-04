@@ -1,4 +1,4 @@
-import {localReportDay} from './refinements.js';
+import {localReportDay,financeAsset} from './refinements.js';
 const dayOnly=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v);
 const clock=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 function localMidnight(v){
@@ -9,7 +9,7 @@ function localMidnight(v){
 }
 const ts=v=>dayOnly(v)?localMidnight(v):Date.parse(v);
 const validDate=v=>typeof v==='string'&&Number.isFinite(ts(v));
-const assetOf=e=>e.allocation?.kind==='vehicle'?e.allocation.id:e.metadata?.vehicleAssetId;
+const assetOf=financeAsset;
 export function periodBounds({from,to}={}){
  if(from&&!validDate(from)||to&&!validDate(to))throw Error('Período inválido.');
  const start=from?ts(from):-Infinity,end=to?(dayOnly(to)?localMidnight(new Date(Date.parse(to+'T00:00:00Z')+86400000).toISOString().slice(0,10))-1:ts(to)):Infinity;
