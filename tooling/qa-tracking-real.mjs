@@ -66,11 +66,16 @@ try{
  assert.ok(Math.abs(moved.position.speedKmh-45)<0.2);
  assert.equal(moved.position.battery,94);
  const range={assetId:A,from,to:new Date(Date.now()+1000).toISOString()};
+ const rawEvents=await eventually(async()=>{const events=await api.events(a.deviceId,range);return ['geofenceEnter','geofenceExit'].every(type=>events.some(e=>e.type===type&&e.geofenceId===fence.payload.geofenceId))&&events},'Traccar native geofence enter and exit');
+ console.log('PASS: native Traccar geofence events '+rawEvents.map(e=>e.type).join(','));
  const history=await call('tracking','history',range);
  assert.ok(history.points.length>=10,'persisted GPS history');
  assert.ok(history.points.every(x=>x.deviceId===a.deviceId));
  assert.ok(history.events.some(e=>e.type==='geofenceEnter'&&e.geofenceId===fence.payload.geofenceId),'real geofence enter');
  assert.ok(history.events.some(e=>e.type==='geofenceExit'&&e.geofenceId===fence.payload.geofenceId),'real geofence exit');
+ const recent=await load('tracking');
+ for(const type of ['geofenceEnter','geofenceExit'])assert.ok(recent.recentEvents.some(e=>e.assetId===A&&e.type===type&&e.geofenceId===fence.payload.geofenceId),'dashboard recent '+type);
+ console.log('PASS: app history and dashboard geofence events');
  assert.ok((await call('tracking','export',range)).content.includes('latitude'));
  const before=(await api.devices()).length;await sendDemoPosition(randomUUID().replaceAll('-',''),demoFrame(0)[0]).catch(()=>{});
  assert.equal((await api.devices()).length,before,'unknown device not registered');
