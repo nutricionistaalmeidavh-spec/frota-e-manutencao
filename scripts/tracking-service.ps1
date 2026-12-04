@@ -61,10 +61,21 @@ if($Action -eq 'install'){
  $pgBin=Join-Path $bin 'postgres\bin'
  $adminSecret=RandomSecret;$dbSecret=RandomSecret
  $pw=Join-Path $data 'init-pw.txt'
- [IO.File]::WriteAllText($pw,$adminSecret)
+ # initdb drops the Administrators SID on Windows. Temporarily grant the installer user explicitly.
+ $installerSid='*'+[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+ & icacls.exe $data /grant:r "${installerSid}:(OI)(CI)M" | Out-Null
+ if($LASTEXITCODE -ne 0){throw 'Falha ao autorizar inicializacao do PostgreSQL.'}
  try{
- Run (Join-Path $pgBin 'initdb.exe') @('-D',$pgData,'-U','artisys_pg_admin','--pwfile',$pw,'--auth-host=scram-sha-256','--auth-local=scram-sha-256','--encoding=UTF8','--locale=C')
- }finally{Remove-Item $pw -Force -ErrorAction SilentlyContinue}
+  [IO.File]::WriteAllText($pw,$adminSecret)
+  Run (Join-Path $pgBin 'initdb.exe') @('-D',$pgData,'-U','artisys_pg_admin','--pwfile',$pw,'--auth-host=scram-sha-256','--auth-local=scram-sha-256','--encoding=UTF8','--locale=C')
+ }finally{
+  Remove-Item $pw -Force -ErrorAction SilentlyContinue
+  & icacls.exe $data /remove:g $installerSid /T /C | Out-Null
+  if($LASTEXITCODE -ne 0){throw 'Falha ao revogar acesso temporario de inicializacao.'}
+ }
+ # initdb may set a protected DACL on the cluster; grant the dedicated LocalService SID explicitly.
+ & icacls.exe $pgData /grant:r '*S-1-5-19:(OI)(CI)M' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' /T /C | Out-Null
+ if($LASTEXITCODE -ne 0){throw 'Falha ao proteger o cluster PostgreSQL.'}
  Add-Content (Join-Path $pgData 'postgresql.conf') @("listen_addresses = '127.0.0.1'","port = 55432","max_connections = 30","shared_buffers = '64MB'") -Encoding ASCII
  Run (Join-Path $pgBin 'pg_ctl.exe') @('register','-N',$pgService,'-D',$pgData,'-S','auto','-U','NT AUTHORITY\LocalService')
  StartIfStopped $pgService

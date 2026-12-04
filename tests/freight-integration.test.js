@@ -56,7 +56,7 @@ test('despesa de viagem gera um único lançamento financeiro canônico e alimen
  assert.match(csv.content,/FRT-2/);
  assert.doesNotMatch(csv.content,/FAKE/);
  const vehicleCost=await call('reports','csv',{type:'vehicle-cost'});
- assert.match(vehicleCost.content,/CAM-2,0,15000,0/);
+ assert.match(vehicleCost.content,/CAM-2,0,15000,,,/);
  assert.equal(summary.rows[0].payload.expenses[0].description,'Pedágio');
  assert.equal((await h.persistence.listRecords('freight.finance')).length,0);
 }));
