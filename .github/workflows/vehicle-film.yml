@@ -64,13 +64,29 @@ jobs:
           assert len(set(hashes)) == 3, 'Fotos duplicadas'
           PY
       - name: Preparar mapa offline de Ribeirão Preto
-        timeout-minutes: 2
-        continue-on-error: true
+        timeout-minutes: 4
         run: |
           mkdir -p qa-artifacts/film-map
           curl --fail --location --max-time 25 https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz -o /tmp/pmtiles.tar.gz
           tar -xzf /tmp/pmtiles.tar.gz -C /tmp pmtiles
-          PATH="/tmp:$PATH" node tooling/prepare-demo-map.mjs https://build.protomaps.com/20261116.pmtiles qa-artifacts/film-map/ribeirao-preto.pmtiles
+          export PATH="/tmp:$PATH"
+          target=qa-artifacts/film-map/ribeirao-preto.pmtiles
+          # Daily builds expire. Probe the current UTC week before extracting.
+          for day in 1 2 3 4 5 6 7; do
+            source="https://build.protomaps.com/$(date -u -d "$day day ago" +%Y%m%d).pmtiles"
+            code=$(curl -sSL --max-time 8 --max-filesize 8192 --range 0-126 -o /dev/null -w '%{http_code}' "$source" || true)
+            if [ "$code" = 206 ]; then
+              echo "Build disponível: $source"
+              if timeout 65 node tooling/prepare-demo-map.mjs "$source" "$target"; then break; fi
+              rm -f "$target.partial" "$target"
+            fi
+          done
+          if [ ! -s "$target" ]; then
+            # Official Source Cooperative mirror of the open basemap.
+            timeout 70 pmtiles extract https://data.source.coop/protomaps/openstreetmap/tiles/v3.pmtiles "$target" --bbox=-47.89,-21.26,-47.73,-21.10 --maxzoom=14
+          fi
+          pmtiles verify "$target"
+          ls -lh "$target"
       - name: Preparar banco e gravar fluxo real
         timeout-minutes: 10
         env:
