@@ -1,3 +1,4 @@
+import {reportFilter} from '../refinements.js';
 import {createEntityRepository,createFinancialEntry} from '../../shared/core.mjs';
 import {createFleetDriver} from '../catalog.js';
 import {createFreightContract,calculateFreightPrice,createRoutePlan,createFreightOrder,dispatchFreight,completeFreight,addFreightStatusEvent,registerFreightIncident,cancelFreight} from './domain.mjs';
@@ -76,6 +77,7 @@ export function createTransportIntegration({persistence,fleet,finance}){
     if(input.expectedVersion!=null&&Number(input.expectedVersion)!==current.version)throw new Error('O frete foi atualizado. Reabra antes de lançar a despesa.');
     if(!['in-transit','completed'].includes(current.payload.status))throw new Error('Despesa de viagem exige um frete despachado.');
     const id=identity(input.expenseId);if(!id)throw new Error('Identificador da despesa obrigatório.');
+    if(/^(fuel:|maintenance:|commercial-income:|commercial-cost:|equipment-maintenance:|freight-income:)/.test(id))throw Error('Código reservado a lançamento automático.');
     if(await finance.get(id,{includeDeleted:true}))throw new Error('Despesa já existente. Não foi duplicada.');
     const amountMinor=Number(input.amountMinor);
     const entry=createFinancialEntry({id,direction:'expense',amountMinor,description:identity(input.description),allocation:{kind:'freight',id:current.payload.id},metadata:{freightId:current.payload.id,vehicleAssetId:current.payload.vehicleAssetId,category:identity(input.category),occurredAt:new Date().toISOString()}});
@@ -86,7 +88,7 @@ export function createTransportIntegration({persistence,fleet,finance}){
  async function receivables(){
   return (await orders.list()).filter(r=>r.payload.status==='completed').map(r=>{const p=r.payload,settledMinor=(p.settlements??[]).reduce((n,s)=>n+s.amountMinor,0);return {...r,payload:{...p,assetId:p.vehicleAssetId,amountMinor:p.priceMinor,settledMinor,balanceMinor:p.priceMinor-settledMinor}}});
  }
- screens['freight-receivables']={kind:'table-form',load:async()=>({rows:await receivables()}),actions:{settle:i=>mutate(i,p=>{
+ screens['freight-receivables']={kind:'table-form',load:async(context={})=>{const scope=reportFilter(context);return {rows:(await receivables()).filter(r=>scope.vehicle(r.payload.assetId)&&scope.date(r.payload.completedAt))}},actions:{settle:i=>mutate(i,p=>{
   if(p.status!=='completed')throw Error('Frete não concluído.');
   const amountMinor=Number(i.amountMinor),prior=p.settlements??[],balance=p.priceMinor-prior.reduce((n,s)=>n+s.amountMinor,0);
   if(!Number.isSafeInteger(amountMinor)||amountMinor<=0||amountMinor>balance)throw Error('Valor excede o saldo ou é inválido.');
@@ -97,7 +99,7 @@ export function createTransportIntegration({persistence,fleet,finance}){
  }
  async function reportRows(){
   const records=(await screens.freights.load()).rows;
-  return records.map(r=>({id:r.payload.id,vehicleAssetId:r.payload.vehicleAssetId??'',driverPartyId:r.payload.driverPartyId??'',origin:r.payload.origin,destination:r.payload.destination,status:r.payload.status,priceMinor:r.payload.priceMinor,expenseMinor:r.payload.expenseMinor,marginMinor:r.payload.marginMinor,distanceKm:r.payload.distanceKm??0}));
+  return records.map(r=>({id:r.payload.id,vehicleAssetId:r.payload.vehicleAssetId??'',driverPartyId:r.payload.driverPartyId??'',origin:r.payload.origin,destination:r.payload.destination,status:r.payload.status,priceMinor:r.payload.priceMinor,expenseMinor:r.payload.expenseMinor,marginMinor:r.payload.marginMinor,distanceKm:r.payload.distanceKm??0,completedAt:r.payload.completedAt,departedAt:r.payload.departedAt,createdAt:r.payload.createdAt}));
  }
  async function dashboard(){
   const records=(await screens.freights.load()).rows.map(x=>x.payload);
