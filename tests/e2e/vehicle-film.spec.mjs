@@ -8,7 +8,7 @@ const vehicles=[
 ];
 test('filme da ficha com frota contextualizada',async({page},info)=>{
  test.skip(process.env.FROTA_FILM!=='1','Gravação comercial opcional, sem rede no produto');
- test.setTimeout(240000);
+ test.setTimeout(540000);
  const pause=ms=>page.waitForTimeout(ms);
  await page.goto('/');
  await page.getByTestId('username').fill('gestor');
@@ -27,8 +27,16 @@ test('filme da ficha com frota contextualizada',async({page},info)=>{
   await page.getByRole('button',{name:'Ver detalhes de '+v.id}).click();
   const ficha=page.getByRole('region',{name:'Ficha do veículo'});
   await ficha.getByText('Fotos do veículo (0)',{exact:true}).click();
-  const response=await fetch(v.file,{headers:{'user-agent':'ArtiSys QA film/1.0'},signal:AbortSignal.timeout(30000)});
-  if(!response.ok)throw Error('Fotografia não disponível: '+v.id+' HTTP '+response.status);
+  let response;
+  for(let attempt=0;attempt<4;attempt++){
+   response=await fetch(v.file,{headers:{'user-agent':'ArtiSys-Frota-QA/1.0 (https://github.com/nutricionistaalmeidavh-spec/frota-e-manutencao)'},signal:AbortSignal.timeout(30000)});
+   if(response.ok)break;
+   if(![429,503].includes(response.status)||attempt===3)throw Error('Fotografia não disponível: '+v.id+' HTTP '+response.status);
+   const retry=response.headers.get('retry-after'),seconds=Number(retry);
+   const delay=retry&&Number.isFinite(seconds)?seconds*1000:retry&&Number.isFinite(Date.parse(retry))?Date.parse(retry)-Date.now():15000*(attempt+1);
+   if(delay>120000)throw Error('O provedor solicitou intervalo superior a dois minutos; tente novamente mais tarde.');
+   await response.body?.cancel();await pause(Math.max(15000,delay));
+  }
   await ficha.getByLabel('Adicionar foto real').setInputFiles({name:v.id+'.jpg',mimeType:'image/jpeg',buffer:Buffer.from(await response.arrayBuffer())});
   await expect(ficha.getByRole('img',{name:'Foto de '+v.plate})).toBeVisible({timeout:15000});
   await ficha.getByRole('tab',{name:'Patrimônio'}).click();
@@ -36,6 +44,7 @@ test('filme da ficha com frota contextualizada',async({page},info)=>{
   for(const [label,value] of Object.entries({'Categoria':'Munck','Unidade':'Ribeirão Preto','Data de aquisição':'2024-06-01','Valor de aquisição (R$)':v.value,'Valor residual (R$)':String(Number(v.value)*.25),'Vida útil em meses':'96','Custo de capital anual (%)':'9.5'}))await ficha.getByLabel(label,{exact:true}).fill(value);
   await ficha.getByRole('button',{name:'Salvar patrimônio'}).click();
   await expect(ficha.getByText(/Valor de aquisição \(R\$\): R\$/)).toBeVisible();
+  await pause(2200);
  }
  const month=new Date().toISOString().slice(0,7)+'-01';
  const now=new Date().toISOString().slice(0,10);
