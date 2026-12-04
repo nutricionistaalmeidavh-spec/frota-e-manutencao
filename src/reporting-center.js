@@ -20,7 +20,8 @@ const additive=new Set(['revenueMinor','expenseMinor','marginMinor','priceMinor'
 export function reportTotals(data){const result={};for(const c of data.columns)if(additive.has(c)&&data.rows.some(r=>Number.isFinite(r[c])))result[c]=data.rows.reduce((s,r)=>s+(Number.isFinite(r[c])?r[c]:0),0);return result;}
 function escapeCsv(v){if(typeof v==='number')return String(v).replace('.',',');let s=String(v??'');if(/^[\s]*[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';}
 export function brazilianCsv(data){return '\uFEFF'+[data.columns.map(c=>escapeCsv(labelFor(c))).join(';'),...data.rows.map(r=>data.columns.map(c=>escapeCsv(displayReportCell(c,r[c],{currency:false}))).join(';'))].join('\r\n');}
-const encode=b=>Buffer.from(b).toString('base64');
+const decode=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const encode=b=>{let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(s);};
 const hash=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),x=>x.toString(16).padStart(2,'0')).join('');
 async function workbook(data,company){
  const mod=await import('exceljs');const ExcelJS=mod.default??mod,wb=new ExcelJS.Workbook();wb.creator=company?.name??'ArtiSys Frota';const sheet=wb.addWorksheet('Relatório',{views:[{state:'frozen',ySplit:1}]});
@@ -36,7 +37,7 @@ async function pdf(data,company){
  const {PDFDocument,StandardFonts,rgb}=await import('pdf-lib');const doc=await PDFDocument.create(),font=await doc.embedFont(StandardFonts.Helvetica),bold=await doc.embedFont(StandardFonts.HelveticaBold);
  const safe=(v,f=font)=>Array.from(String(v??'')).map(ch=>{try{f.encodeText(ch);return ch}catch{return '?'}}).join('');
  const fit=(v,w,f=font,size=9)=>{let s=safe(v,f);while(s.length&&f.widthOfTextAtSize(s,size)>w)s=s.slice(0,-1);return s===safe(v,f)?s:s.slice(0,-3)+'...';};
- let logo=null;if(company?.logo){try{const b=Buffer.from(company.logo.split(',')[1],'base64');logo=company.logo.startsWith('data:image/png')?await doc.embedPng(b):await doc.embedJpg(b);}catch{}}
+ let logo=null;if(company?.logo){try{const b=decode(company.logo.split(',')[1]);logo=company.logo.startsWith('data:image/png')?await doc.embedPng(b):await doc.embedJpg(b);}catch{}}
  const cols=data.columns,groups=[];for(let i=1;i<cols.length;i+=6)groups.push([cols[0],...cols.slice(i,i+6)]);if(!groups.length)groups.push(cols);
  const body=data.rows.length?data.rows:[{}],pageSize=24;
  for(const group of groups)for(let offset=0;offset<body.length;offset+=pageSize){
@@ -79,7 +80,7 @@ export function createReportingCenter({persistence,buildData,getCompany,security
  const id=crypto.randomUUID(),rec={id,productId:'fleet-maintenance',type:'vehicle-dossier',format,title:'Dossiê 360° '+(mode==='technical'?'técnico':'executivo'),sha256:await hash(bytes),size:bytes.byteLength,issuedAt:new Date().toISOString(),metadata:filters,actorId:userId(ctx),filename:'dossie-'+id.slice(0,8)+'.'+format,mimeType:formats[format],contentBase64:encode(bytes)};
  await persistence.putRecord(issued,id,rec,{expectedVersion:0});return {...publicRecord(rec),contentBase64:rec.contentBase64};
  }
- async function download(i,ctx){const r=await persistence.getRecord(issued,String(i.id??''));if(!r)throw Error('Emissão não encontrada.');verify(r.payload.type,ctx);if(!r.payload.contentBase64)throw Error('Emissão antiga sem arquivo original armazenado.');const b=Buffer.from(r.payload.contentBase64,'base64');if(await hash(b)!==r.payload.sha256)throw Error('Arquivo emitido corrompido.');return r.payload;}
+ async function download(i,ctx){const r=await persistence.getRecord(issued,String(i.id??''));if(!r)throw Error('Emissão não encontrada.');verify(r.payload.type,ctx);if(!r.payload.contentBase64)throw Error('Emissão antiga sem arquivo original armazenado.');const b=decode(r.payload.contentBase64);if(await hash(b)!==r.payload.sha256)throw Error('Arquivo emitido corrompido.');return r.payload;}
  async function saveFavorite(i,ctx){verify(i.type,ctx);const filters=validateReportInput(i);
  if(i.columns!=null){if(!Array.isArray(i.columns)||!i.columns.length||new Set(i.columns).size!==i.columns.length||i.columns.some(c=>!REPORT_CATALOG[i.type].columns.includes(c)))throw Error('Colunas inválidas.');filters.columns=i.columns;}
  const name=String(i.name??'').trim();if(!name||name.length>100)throw Error('Informe um nome de até 100 caracteres.');const id=crypto.randomUUID(),rec={id,name,filters,userId:userId(ctx)};await persistence.putRecord(favorites,id,rec,{expectedVersion:0});return rec;}
