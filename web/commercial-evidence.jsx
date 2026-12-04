@@ -41,7 +41,8 @@ async function downloadPdf(order,customer){
  const bytes=await doc.save(),url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'})),a=document.createElement('a');a.href=url;a.download='OS-'+order.id.replace(/[^A-Za-z0-9_-]/g,'_')+'.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 export function CommercialEvidence({backend,auth,record,onChanged}){
- const order=record?.payload??record,canvas=useRef(null),drawing=useRef(false),[signed,setSigned]=useState(false),[signer,setSigner]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const order=record?.payload??record,canvas=useRef(null),drawing=useRef(false),[signed,setSigned]=useState(false),[signer,setSigner]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[loaded,setLoaded]=useState(null);
+ useEffect(()=>{let alive=true;setLoaded(null);if(!record)return;backend.action({screenId:'service-orders',action:'evidence',auth,input:{id:record.payload?.id??record.id}}).then(v=>{if(alive)setLoaded(v)}).catch(e=>{if(alive)setError(e.message)});return()=>{alive=false}},[backend,auth,record]);
  const id=order?.id;
  useEffect(()=>{setSigned(false);setSigner('');setError('');const c=canvas.current;if(c){const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height)}},[id]);
  if(!order)return null;
@@ -53,9 +54,9 @@ export function CommercialEvidence({backend,auth,record,onChanged}){
  const clear=()=>{const c=canvas.current,ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);setSigned(false)};
  return <section className="content-panel"><h3>Documentação da ordem de serviço</h3><p>{order.description} · {order.operator}</p>
  {error&&<p role="alert" className="notice notice-error">{error}</p>}
- <button className="secondary" disabled={busy} onClick={()=>run(async()=>{const r=await backend.load({screenId:'customers',auth});const customer=r.rows.find(x=>x.payload.id===order.customerId)?.payload;await downloadPdf(order,customer)})}>Baixar PDF da OS / orçamento</button>
+ <button className="secondary" disabled={busy} onClick={()=>run(async()=>{const r=await backend.load({screenId:'customers',auth});const customer=r.rows.find(x=>x.payload.id===order.customerId)?.payload;if(!loaded)throw Error('Aguarde o carregamento das evidências.');await downloadPdf({...order,evidence:loaded},customer)})}>Baixar PDF da OS / orçamento</button>
  {order.status==='in-progress'&&<><label>Foto da execução<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)run(async()=>attach('photo',await preparePhoto(f)))}}/></label>
  {!(order.evidence??[]).some(e=>e.kind==='signature')&&<><label>Nome do assinante<input value={signer} onChange={e=>setSigner(e.target.value)} disabled={busy}/></label><canvas ref={canvas} width={560} height={180} aria-label="Área para assinatura" style={{width:'100%',maxWidth:560,border:'1px solid #8090a0',background:'#fff',touchAction:'none'}} onPointerDown={start} onPointerMove={move} onPointerUp={()=>drawing.current=false} onPointerCancel={()=>drawing.current=false}/><div className="panel-actions"><button className="secondary" onClick={clear} disabled={busy}>Limpar assinatura</button><button className="primary" disabled={busy||!signed||!signer.trim()} onClick={()=>run(()=>attach('signature',canvas.current.toDataURL('image/png'),signer.trim()))}>Salvar assinatura</button></div></>}</>}
- <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>{(order.evidence??[]).map(e=><figure key={e.id} style={{margin:0,maxWidth:240}}><img src={e.data} alt={e.kind==='photo'?'Foto da execução':'Assinatura de '+e.signer} style={{maxWidth:'100%',maxHeight:160}}/><figcaption>{e.kind==='photo'?'Foto':e.signer} · {new Date(e.createdAt).toLocaleString('pt-BR')}</figcaption></figure>)}</div>
+ <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>{(loaded??[]).map(e=><figure key={e.id} style={{margin:0,maxWidth:240}}><img src={e.data} alt={e.kind==='photo'?'Foto da execução':'Assinatura de '+e.signer} style={{maxWidth:'100%',maxHeight:160}}/><figcaption>{e.kind==='photo'?'Foto':e.signer} · {new Date(e.createdAt).toLocaleString('pt-BR')}</figcaption></figure>)}</div>
  </section>;
 }

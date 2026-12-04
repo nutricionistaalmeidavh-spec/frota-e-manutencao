@@ -29,7 +29,7 @@ export function createOperationalServices({fleet,finance,orders,inventory,assert
     id,direction:'expense',amountMinor:order.totalCostMinor,description:'OS '+order.id+' — '+order.title,
     allocation:{kind:'vehicle',id:order.assetId},
     metadata:{workOrderId:order.id,assetId:order.assetId,category:'maintenance',source:'completed-work-order'},
-    dueDate:null,status:'open',settlements:[]
+    occurredAt:order.completedAt,dueDate:null,status:'open',settlements:[]
    }});
   }
   for(const record of fuelings){
@@ -38,7 +38,7 @@ export function createOperationalServices({fleet,finance,orders,inventory,assert
     id,direction:'expense',amountMinor:fueling.totalMinor,description:'Abastecimento '+fueling.id,
     allocation:{kind:'vehicle',id:fueling.assetId},
     metadata:{fuelingId:fueling.id,assetId:fueling.assetId,category:'fuel',source:'fleet-fueling'},
-    dueDate:null,status:'open',settlements:[]
+    occurredAt:fueling.occurredAt,dueDate:null,status:'open',settlements:[]
    }});
   }
   const canonical=new Set(base.map(x=>x.id));

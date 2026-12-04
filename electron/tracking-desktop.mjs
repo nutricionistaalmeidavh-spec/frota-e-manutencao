@@ -34,7 +34,7 @@ export function createDesktopTracking({dataDir,resourceDir}){
  let running=false;
  async function serviceControl(action){
   if(action==='status')return status();
-  if(process.platform!=='win32'||!['install','start','stop','tunnel','tunnel-stop','backup','restore'].includes(action))throw Error('Operação não permitida.');
+  if(process.platform!=='win32'||!['install','start','stop','tunnel','tunnel-stop','backup','restore','retention'].includes(action))throw Error('Operação não permitida.');
   if(running)throw Error('Já existe uma operação de serviço em andamento.');
   running=true;
   try{

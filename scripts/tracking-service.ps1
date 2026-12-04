@@ -1,4 +1,4 @@
-param([ValidateSet('install','start','stop','tunnel','tunnel-stop','backup','restore')][string]$Action='install')
+param([ValidateSet('install','start','stop','tunnel','tunnel-stop','backup','restore','retention')][string]$Action='install',[int]$RetentionDays=0,[switch]$ConfirmRetention)
 function Sha256([string]$Path) { $h=[Security.Cryptography.SHA256]::Create();$s=[IO.File]::OpenRead([IO.Path]::GetFullPath($Path));try{return ([BitConverter]::ToString($h.ComputeHash($s))).Replace('-','').ToLowerInvariant()}finally{$s.Dispose();$h.Dispose()} }
 $ErrorActionPreference='Stop'
 $principal=[Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
@@ -61,10 +61,21 @@ if($Action -eq 'install'){
  $pgBin=Join-Path $bin 'postgres\bin'
  $adminSecret=RandomSecret;$dbSecret=RandomSecret
  $pw=Join-Path $data 'init-pw.txt'
- [IO.File]::WriteAllText($pw,$adminSecret)
+ # initdb drops the Administrators SID on Windows. Temporarily grant the installer user explicitly.
+ $installerSid='*'+[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+ & icacls.exe $data /grant:r "${installerSid}:(OI)(CI)M" | Out-Null
+ if($LASTEXITCODE -ne 0){throw 'Falha ao autorizar inicializacao do PostgreSQL.'}
  try{
- Run (Join-Path $pgBin 'initdb.exe') @('-D',$pgData,'-U','artisys_pg_admin','--pwfile',$pw,'--auth-host=scram-sha-256','--auth-local=scram-sha-256','--encoding=UTF8','--locale=C')
- }finally{Remove-Item $pw -Force -ErrorAction SilentlyContinue}
+  [IO.File]::WriteAllText($pw,$adminSecret)
+  Run (Join-Path $pgBin 'initdb.exe') @('-D',$pgData,'-U','artisys_pg_admin','--pwfile',$pw,'--auth-host=scram-sha-256','--auth-local=scram-sha-256','--encoding=UTF8','--locale=C')
+ }finally{
+  Remove-Item $pw -Force -ErrorAction SilentlyContinue
+  & icacls.exe $data /remove:g $installerSid /T /C | Out-Null
+  if($LASTEXITCODE -ne 0){throw 'Falha ao revogar acesso temporario de inicializacao.'}
+ }
+ # initdb may set a protected DACL on the cluster; grant the dedicated LocalService SID explicitly.
+ & icacls.exe $pgData /grant:r '*S-1-5-19:(OI)(CI)M' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' /T /C | Out-Null
+ if($LASTEXITCODE -ne 0){throw 'Falha ao proteger o cluster PostgreSQL.'}
  Add-Content (Join-Path $pgData 'postgresql.conf') @("listen_addresses = '127.0.0.1'","port = 55432","max_connections = 30","shared_buffers = '64MB'") -Encoding ASCII
  Run (Join-Path $pgBin 'pg_ctl.exe') @('register','-N',$pgService,'-D',$pgData,'-S','auto','-U','NT AUTHORITY\LocalService')
  StartIfStopped $pgService
@@ -153,4 +164,37 @@ elseif($Action -eq 'restore'){
  $env:PGPASSWORD=[IO.File]::ReadAllText((Join-Path $data 'pg-app.secret'))
  try{Run (Join-Path $bin 'postgres\bin\pg_restore.exe') @('-h','127.0.0.1','-p','55432','-U','artisys_tracking','--clean','--if-exists','--single-transaction','--exit-on-error','-d','artisys_tracking',$path)}finally{Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue}
  StartTracking
+}
+
+elseif($Action -eq 'retention'){
+ if($RetentionDays -eq 0){
+  $raw=Read-Host 'Manter quantos dias de historico GPS (30 a 3650)?'
+  if($raw -notmatch '^[0-9]{2,4}$'){throw 'Periodo invalido.'}
+  $RetentionDays=[int]$raw
+ }
+ if($RetentionDays -lt 30 -or $RetentionDays -gt 3650){throw 'Periodo invalido.'}
+ if(!$ConfirmRetention){
+  Write-Host "Historico anterior a $RetentionDays dias sera removido do banco ativo. OS antigas podem perder o trajeto; backups anteriores podem manter os dados. Ultima posicao de cada dispositivo sera preservada."
+  if((Read-Host 'Digite LIMPAR para confirmar') -ne 'LIMPAR'){throw 'Cancelado'}
+ }
+ $wasRunning=(Get-Service $service -ErrorAction Stop).Status -eq 'Running'
+ StopIfRunning $service
+ try{
+  & $PSCommandPath -Action backup
+  $env:PGPASSWORD=[IO.File]::ReadAllText((Join-Path $data 'pg-app.secret'))
+  try{
+   $sql=@"
+BEGIN;
+SET LOCAL statement_timeout='10min';
+DELETE FROM tc_events WHERE eventtime < NOW() - make_interval(days => $RetentionDays);
+DELETE FROM tc_positions p WHERE p.fixtime < NOW() - make_interval(days => $RetentionDays)
+ AND NOT EXISTS (SELECT 1 FROM tc_devices d WHERE d.positionid=p.id)
+ AND NOT EXISTS (SELECT 1 FROM tc_events e WHERE e.positionid=p.id);
+COMMIT;
+"@
+   $sql | & (Join-Path $bin 'postgres\bin\psql.exe') -h 127.0.0.1 -p 55432 -U artisys_tracking -d artisys_tracking -v ON_ERROR_STOP=1
+   if($LASTEXITCODE -ne 0){throw 'Falha na retencao: transacao nao concluida.'}
+  }finally{Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue}
+  Write-Host 'Retencao aplicada. Backup de seguranca preservado.'
+ }finally{if($wasRunning){StartTracking}}
 }

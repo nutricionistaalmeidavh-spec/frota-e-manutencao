@@ -40,7 +40,8 @@
     "exceljs": "4.4.0",
     "pdf-lib": "1.17.1",
     "maplibre-gl": "^5.6.0",
-    "pmtiles": "^4.3.0"
+    "pmtiles": "^4.3.0",
+    "qrcode.react": "4.2.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",

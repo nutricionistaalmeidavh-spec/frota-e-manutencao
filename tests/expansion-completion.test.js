@@ -16,6 +16,7 @@ test('equipment plans and hourly service billing share the existing database',as
  assert.equal((await p.load('equipment-plans')).rows[0].payload.due,true);
  await call('equipment-plans','perform',{id:'P',notes:'Óleo substituído',costMinor:1000});
  assert.equal((await p.load('equipment-plans')).rows[0].payload.due,false);
+ await call('equipment','inspect',{id:'E',result:'ok',performedAt:new Date(Date.now()-86400000).toISOString(),inspectionDue:new Date(Date.now()+86400000*365).toISOString(),inspector:'Responsável',notes:'Inspeção aprovada'});
  await call('service-orders','create',{id:'S',customerId:'C',assetId:'V',equipmentId:'E',description:'Içamento',address:'Obra',operator:'Operador',scheduledAt:'2026-12-05T10:00:00Z',billingMode:'hour',rateMinor:10000,estimatedUnits:2});
  await call('service-orders','authorize',{id:'S'});await call('service-orders','start',{id:'S'});
  await call('service-orders','complete',{id:'S',workedHours:3,actualCostMinor:5000,dueDate:'2026-12-20T12:00:00Z'});

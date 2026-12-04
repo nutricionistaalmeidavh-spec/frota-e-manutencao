@@ -50,7 +50,7 @@ jobs:
           "already_released=$($isAlreadyReleased.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           Write-Host "Versao selecionada: $version; commit ja publicado: $isAlreadyReleased"
       - name: Instalar dependencias
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Validar importacoes, testes e compilacao web
         run: npm run check
       - name: Instalar Chromium Playwright

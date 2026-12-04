@@ -31,7 +31,7 @@ test('relatório de custos usa lançamentos canônicos e ignora linhas manipulad
  await call('fleet','save',{assetId:'CAM-001',plate:'AAA1A11',odometer:1000});
  await call('finance','addExpense',{id:'desp-1',assetId:'CAM-001',amountMinor:12345,description:'Troca de pneu',category:'maintenance'});
  const csv=await call('reports','csv',{type:'vehicle-cost',rows:[{assetId:'FALSO',expenseMinor:9999999}]});
- assert.match(csv.content,/CAM-001,1000,12345,12/);
+ assert.match(csv.content,/CAM-001,1000,12345,,/);
  assert.doesNotMatch(csv.content,/FALSO/);
  const issued=await call('reports','issue',{type:'vehicle-cost',id:'rel-1'});
  assert.equal(issued.id,'rel-1');

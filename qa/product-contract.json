@@ -37,12 +37,16 @@
     "schedule",
     "inventory",
     "checklists",
+    "field",
     "customers",
     "service-team",
     "equipment",
     "equipment-plans",
     "service-orders",
     "receivables",
+    "freight-receivables",
+    "payables",
+    "analytics",
     "finance",
     "reports",
     "fleet-import",
@@ -52,7 +56,9 @@
     "overview": [],
     "fleet": [
       "save",
-      "remove"
+      "remove",
+      "purge",
+      "reactivate"
     ],
     "readings": [
       "save"
@@ -136,7 +142,8 @@
       "complete",
       "cancel",
       "revise",
-      "attach"
+      "attach",
+      "evidence"
     ],
     "receivables": [
       "settle"
@@ -160,6 +167,21 @@
       "geofence",
       "associate",
       "orderHistory"
+    ],
+    "field": [
+      "saveTemplate",
+      "submit",
+      "logExecution"
+    ],
+    "freight-receivables": [
+      "settle"
+    ],
+    "payables": [
+      "settle"
+    ],
+    "analytics": [
+      "query",
+      "quote"
     ]
   }
 }

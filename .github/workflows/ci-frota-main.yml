@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: '22'
       - name: Instalar dependencias
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Testar contratos, Agro, canonicidade e build web
         run: npm run check
       - name: Validar contrato de telas, acoes e persistencia

@@ -33,7 +33,7 @@ export function createTrackingService({persistence,fleet,api=unavailable}){
   if(status.online&&!error&&api.recentEvents){const ids=records.filter(r=>r.payload.active).map(r=>r.payload.deviceId);if(ids.length)try{const to=new Date(),from=new Date(to.getTime()-15*60000);const list=await api.recentEvents(ids.slice(0,100),{from:from.toISOString(),to:to.toISOString()});const assets=new Map(records.map(r=>[r.payload.deviceId,r.payload.assetId]));recentEvents=list.filter(e=>assets.has(e.deviceId)&&['geofenceEnter','geofenceExit'].includes(e.type)).map(e=>({id:e.id,type:e.type,eventTime:date(e.eventTime),geofenceId:e.geofenceId,assetId:assets.get(e.deviceId)})).sort((a,b)=>String(b.eventTime).localeCompare(String(a.eventTime))).slice(0,50)}catch{}}
   const byAsset=new Map(vehicles.map(r=>[r.payload.assetId,r.payload]));
   const byDevice=new Map(devices.map(d=>[d.id,d]));const pos=new Map(positions.map(positionView).filter(Boolean).sort((a,b)=>a.fixTime.localeCompare(b.fixTime)).map(p=>[p.deviceId,p]));
-  return {status,rows:records.map(r=>{const p=r.payload,d=byDevice.get(p.deviceId),v=byAsset.get(p.assetId),last=pos.get(p.deviceId)??null;const stale=!last||Date.now()-Date.parse(last.fixTime)>180000;return {id:r.id,version:r.version,payload:{assetId:p.assetId,deviceId:p.deviceId,active:p.active,plate:v?.plate??p.assetId,position:last,state:!p.active?'revoked':!status.online||error?'unavailable':!d?'missing':d.status!=='online'||stale?'offline':last.speedKmh>=3?'moving':'stopped',lastUpdate:date(d?.lastUpdate)}}}),vehicles:vehicles.map(r=>({assetId:r.payload.assetId,plate:r.payload.plate})),geofences:areas.map(r=>r.payload),associations:os.map(r=>r.payload),recentEvents,error};
+  return {status,rows:records.map(r=>{const p=r.payload,d=byDevice.get(p.deviceId),v=byAsset.get(p.assetId),last=pos.get(p.deviceId)??null;const stale=!last||Date.now()-Date.parse(last.fixTime)>180000;return {id:r.id,version:r.version,payload:{assetId:p.assetId,deviceId:p.deviceId,active:p.active,plate:v?.plate??p.assetId,position:last,state:!p.active?'revoked':!status.online||error?'unavailable':!d?'missing':d.status!=='online'||stale?'offline':last.speedKmh>=3?'moving':'stopped',lastUpdate:date(d?.lastUpdate)}}}),vehicles:vehicles.filter(r=>!r.payload.archivedAt||records.some(l=>l.payload.assetId===r.payload.assetId)).map(r=>({assetId:r.payload.assetId,plate:r.payload.plate,archived:!!r.payload.archivedAt})),geofences:areas.map(r=>r.payload),associations:os.map(r=>r.payload),recentEvents,error};
  }
  async function history(input){
   await requireApi();const range=trackingRange(input),deviceId=await deviceFor(input.assetId);
@@ -47,6 +47,7 @@ export function createTrackingService({persistence,fleet,api=unavailable}){
   link:i=>serial(async()=>{
    const s=await requireApi(),assetId=String(i.assetId??'');
    const vehicle=need(await fleet.vehicles.get(assetId),'Veículo não encontrado.').payload,old=await links.get(assetId);
+   if(vehicle.archivedAt)throw Error('Veículo arquivado não pode receber um novo rastreador.');
    if(old?.payload.active)throw Error('Veículo já vinculado.');
    const secret=identifier(),name=vehicle.plate+' · '+assetId;
    const remote=old?await api.updateDevice(old.payload.deviceId,{uniqueId:secret,disabled:false,name}):await api.createDevice({name,uniqueId:secret,disabled:false});

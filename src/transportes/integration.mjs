@@ -69,7 +69,7 @@ export function createTransportIntegration({persistence,fleet,finance}){
    }),
    event:input=>mutate(input,current=>addFreightStatusEvent(current,input)),
    incident:input=>mutate(input,current=>registerFreightIncident(current,input)),
-   complete:input=>mutate(input,current=>completeFreight(current,input)),
+   complete:input=>mutate(input,current=>{const done=completeFreight(current,input),dueDate=input.dueDate?new Date(input.dueDate):null;if(dueDate&&!Number.isFinite(dueDate.getTime()))throw Error('Vencimento inválido.');return {...done,dueDate:dueDate?.toISOString()??null,settlements:[]}}),
    cancel:input=>mutate(input,current=>cancelFreight(current,input)),
    tripExpense:async input=>{
     const current=must(await orders.get(identity(input.id)),'Frete');
@@ -78,11 +78,23 @@ export function createTransportIntegration({persistence,fleet,finance}){
     const id=identity(input.expenseId);if(!id)throw new Error('Identificador da despesa obrigatório.');
     if(await finance.get(id,{includeDeleted:true}))throw new Error('Despesa já existente. Não foi duplicada.');
     const amountMinor=Number(input.amountMinor);
-    const entry=createFinancialEntry({id,direction:'expense',amountMinor,description:identity(input.description),allocation:{kind:'freight',id:current.payload.id},metadata:{freightId:current.payload.id,vehicleAssetId:current.payload.vehicleAssetId,category:identity(input.category)}});
+    const entry=createFinancialEntry({id,direction:'expense',amountMinor,description:identity(input.description),allocation:{kind:'freight',id:current.payload.id},metadata:{freightId:current.payload.id,vehicleAssetId:current.payload.vehicleAssetId,category:identity(input.category),occurredAt:new Date().toISOString()}});
     return finance.save(entry,{expectedVersion:0});
    }
   }}
  };
+ async function receivables(){
+  return (await orders.list()).filter(r=>r.payload.status==='completed').map(r=>{const p=r.payload,settledMinor=(p.settlements??[]).reduce((n,s)=>n+s.amountMinor,0);return {...r,payload:{...p,assetId:p.vehicleAssetId,amountMinor:p.priceMinor,settledMinor,balanceMinor:p.priceMinor-settledMinor}}});
+ }
+ screens['freight-receivables']={kind:'table-form',load:async()=>({rows:await receivables()}),actions:{settle:i=>mutate(i,p=>{
+  if(p.status!=='completed')throw Error('Frete não concluído.');
+  const amountMinor=Number(i.amountMinor),prior=p.settlements??[],balance=p.priceMinor-prior.reduce((n,s)=>n+s.amountMinor,0);
+  if(!Number.isSafeInteger(amountMinor)||amountMinor<=0||amountMinor>balance)throw Error('Valor excede o saldo ou é inválido.');
+  return {...p,settlements:[...prior,{id:crypto.randomUUID(),amountMinor,receivedAt:new Date().toISOString()}]};
+ })}};
+ async function financeRecords(){
+  return (await receivables()).map(r=>{const p=r.payload,id='freight-income:'+p.id;return {id,version:r.version,derived:true,collection:'freight.orders',payload:{id,direction:'income',amountMinor:p.priceMinor,description:'Receita frete '+p.id,allocation:{kind:'freight',id:p.id},metadata:{category:'freight',freightId:p.id,vehicleAssetId:p.vehicleAssetId},occurredAt:p.completedAt,dueDate:p.dueDate??null,status:p.balanceMinor===0?'settled':'open',settlements:p.settlements??[]}}});
+ }
  async function reportRows(){
   const records=(await screens.freights.load()).rows;
   return records.map(r=>({id:r.payload.id,vehicleAssetId:r.payload.vehicleAssetId??'',driverPartyId:r.payload.driverPartyId??'',origin:r.payload.origin,destination:r.payload.destination,status:r.payload.status,priceMinor:r.payload.priceMinor,expenseMinor:r.payload.expenseMinor,marginMinor:r.payload.marginMinor,distanceKm:r.payload.distanceKm??0}));
@@ -91,5 +103,5 @@ export function createTransportIntegration({persistence,fleet,finance}){
   const records=(await screens.freights.load()).rows.map(x=>x.payload);
   return {plannedFreights:records.filter(x=>x.status==='planned').length,inTransitFreights:records.filter(x=>x.status==='in-transit').length,completedFreights:records.filter(x=>x.status==='completed').length};
  }
- return Object.freeze({screens,reportRows,dashboard});
+ return Object.freeze({screens,reportRows,dashboard,financeRecords,receivables});
 }
