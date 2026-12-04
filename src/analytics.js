@@ -1,7 +1,7 @@
 import {localReportDay,financeAsset} from './refinements.js';
 const dayOnly=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v);
 const clock=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
-function localMidnight(v){
+export function localMidnight(v){
  localReportDay(v);
  const target=Date.parse(v+'T00:00:00Z');let n=target+10800000;
  for(let i=0;i<3;i++){const p=Object.fromEntries(clock.formatToParts(new Date(n)).map(x=>[x.type,x.value]));const wall=Date.parse(p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute+':'+p.second+'Z');if(wall===target)break;n+=target-wall;}
