@@ -17,7 +17,7 @@
 .sidebar-toggle{display:flex;align-items:center;justify-content:center;gap:9px;min-height:38px;flex:none;margin:10px 0 4px;background:#ffffff0c;color:#c9e1eb;border:1px solid #ffffff25;border-radius:9px;font-size:11px;font-weight:650;cursor:pointer}
 .nav-group-toggle{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;background:none;border:0;padding:10px 11px 5px;color:#9eb8c6;letter-spacing:.09em;font-size:9px;font-weight:750;cursor:pointer}
 .nav-group-toggle svg{transition:transform .18s ease}.nav-group-toggle .group-open{transform:rotate(90deg)}
-.nav-label{min-width:0}.sidebar-compact{width:76px!important;padding-left:9px;padding-right:9px}
+.nav-label{min-width:0}.sidebar-compact{width:64px!important;padding-left:6px;padding-right:6px}
 .sidebar-compact .sidebar-brand{justify-content:center;padding:0 0 16px}
 .sidebar-compact .nav-brand-copy,.sidebar-compact .nav-label,.sidebar-compact .sidebar-toggle span,.sidebar-compact .nav-group-toggle,.sidebar-compact .nav-profile{display:none}
 .sidebar-compact .nav-link{justify-content:center;padding:9px 0;min-height:39px}
@@ -34,7 +34,31 @@ button:disabled{cursor:not-allowed}
 .page-heading,.vehicle-sheet [role=tabpanel]{animation:surface-appear .18s ease-out}
 .notice-success{animation:surface-appear .2s ease-out}
 .loading-surface{position:relative;overflow:hidden}
-.loading-surface::before{content:"";display:block;width:min(320px,75%);height:9px;margin:0 auto 18px;border-radius:6px;background:linear-gradient(90deg,#e8eff3 20%,#f7fafb 50%,#e8eff3 80%);background-size:200% 100%;animation:loading-shimmer 1.5s ease-in-out infinite}
+.loading-surface::before{content:"";display:block;width:min(320px,75%);height:9px;margin:0 auto 18px;border-radius:6px;background:linear-gradient(90deg,#e8eff3 20%,#f7fafb 50%,#e8eff3 80%);background-size:200% 100%;animation:loading-shimmer .8s ease-out 1}
 @keyframes surface-appear{from{opacity:.75;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
 @keyframes loading-shimmer{from{background-position:100% 0}to{background-position:-100% 0}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* Shared tokens for the older state variants as well. */
+:root{--semantic-green:#166534;--semantic-amber:#92400e;--semantic-red:#a52626;--semantic-blue:#1e5c83;--semantic-gray:#526575}
+.status-pill.status-good{color:var(--semantic-green);background:#eaf7ee}
+.status-pill.status-progress{color:var(--semantic-blue);background:#e9f3fa}
+.status-pill.status-danger{color:var(--semantic-red);background:#fceeee}
+.status-pill.semantic-pill{transition:background-color .18s,color .18s,border-color .18s}
+tr[data-critical="true"]>td:first-child{box-shadow:inset 3px 0 var(--semantic-red)}
+.nav-link{position:relative}.nav-alert{margin-left:auto;background:#a52626;color:#fff;min-width:18px;padding:1px 5px;font-size:10px;font-weight:750;border-radius:12px;text-align:center}
+.sidebar-compact .nav-alert{position:absolute;top:5px;right:5px;width:8px;height:8px;min-width:8px;padding:0;border:1px solid white}
+.profile-settings .profile-switch{margin:8px 0 0;color:#526575;border:1px solid #dbe4ea;max-width:340px}
+.profile-settings .profile-switch select{background:white;color:#172b3a;border-color:#dbe4ea}
+.drawer-overlay .form-panel{animation:drawer-in .20s ease-out}
+.critical-overlay{align-items:center;justify-content:center;padding:16px}
+.critical-overlay .form-panel{height:auto;max-height:calc(100vh - 32px);border-radius:14px;animation:surface-appear .16s ease-out}
+@keyframes drawer-in{from{transform:translateX(35px);opacity:.8}to{transform:translateX(0);opacity:1}}
+.loading-surface{padding:24px}.loading-surface::before{display:none}
+.skeleton-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:20px}
+.skeleton-grid span,.skeleton-table span{display:block;border-radius:9px;background:linear-gradient(100deg,#e8eff3,#f3f7f9,#e8eff3);background-size:200% 100%;animation:loading-shimmer .8s ease-out 1}
+.skeleton-grid span{height:85px}.skeleton-table{display:grid;gap:10px}.skeleton-table span{height:28px}
+.skeleton-table span:nth-child(2n){width:85%}
+@media(max-width:580px){.skeleton-grid{grid-template-columns:1fr 1fr}.skeleton-grid span:last-child{display:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+@media print{.semantic-value,.semantic-pill{color:#111!important;background:white!important}.semantic-pill{border:1px solid #aaa!important}}
