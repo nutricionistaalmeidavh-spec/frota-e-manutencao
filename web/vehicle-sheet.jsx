@@ -1,4 +1,6 @@
 import React,{useEffect,useState} from 'react';
+import {cellTone,isStateKey} from './ui-semantics.mjs';
+import {AnimatedMoney} from './ui-polish.jsx';
 import {HelpTip,isHidden} from './ux.jsx';
 const money=v=>(Number(v??0)/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const num=v=>v==null?'—':Number(v).toLocaleString('pt-BR',{maximumFractionDigits:2});
@@ -19,7 +21,7 @@ function display(v,k){if(v==null)return '—';if(k.endsWith('Minor'))return mone
 export function MonthlyResults({data,navigate}){
  if(!data)return null;
  return <section className="vehicle-sheet"><div className="section-header"><div><h3>Resultado do mês por caminhão</h3><p>{data.period.split('-').reverse().join('/')} · Receita menos despesas por competência registrada.</p></div><button className="secondary" onClick={()=>navigate('analytics')}>Ver indicadores</button></div>
- {data.rows.length?<div className="table-scroll"><table><thead><tr><th>Caminhão</th><th>Receita</th><th>Despesas</th><th>Resultado</th></tr></thead><tbody>{data.rows.map(v=><tr key={v.assetId}><td>{v.plate} · {v.assetId}</td><td>{money(v.revenueMinor)}</td><td>{money(v.expenseMinor)}</td><td><strong className={v.marginMinor<0?'caution':''}>{money(v.marginMinor)}</strong></td></tr>)}</tbody></table></div>:<p>Nenhum veículo ativo.</p>}</section>
+ {data.rows.length?<div className="table-scroll"><table><thead><tr><th>Caminhão</th><th>Receita</th><th>Despesas</th><th>Resultado</th></tr></thead><tbody>{data.rows.map(v=><tr key={v.assetId}><td>{v.plate} · {v.assetId}</td><td className="semantic-value" data-tone={cellTone('revenueMinor',v.revenueMinor)}>{money(v.revenueMinor)}</td><td className="semantic-value" data-tone={cellTone('expenseMinor',v.expenseMinor)}>{money(v.expenseMinor)}</td><td><strong className="semantic-value" data-tone={cellTone('marginMinor',v.marginMinor)}>{money(v.marginMinor)}</strong></td></tr>)}</tbody></table></div>:<p>Nenhum veículo ativo.</p>}</section>
 }
 export function VehicleSheet({vehicle,backend,auth,meta,profile,navigate,refresh}){
  const [tab,setTab]=useState('summary'),[state,setState]=useState({loading:false,rows:[],error:''});
@@ -30,7 +32,7 @@ export function VehicleSheet({vehicle,backend,auth,meta,profile,navigate,refresh
  },[tab,vehicle.assetId,backend,auth,refresh]);
  return <section className="vehicle-sheet" aria-label="Ficha do veículo"><h3>Ficha do veículo · {vehicle.plate}</h3>
  <div className="vehicle-tabs" role="tablist" aria-label="Áreas da ficha">{tabs.map(([id,label])=><button key={id} type="button" role="tab" aria-selected={tab===id} aria-controls="vehicle-tab-panel" className={tab===id?'active':''} onClick={()=>setTab(id)}>{label}</button>)}</div>
- <div role="tabpanel" id="vehicle-tab-panel">
- {tab==='summary'?<><div className="sheet-kpis"><div><span>Quilometragem</span><strong>{num(vehicle.odometer)} km</strong></div><div><span>Horímetro <HelpTip text="Horas de uso do motor ou equipamento. O GPS não altera o hodômetro registrado."/></span><strong>{num(vehicle.hourmeter)} h</strong></div><div><span>Modelo</span><strong>{vehicle.model??'—'}</strong></div><div><span>Ano</span><strong>{vehicle.year??'—'}</strong></div></div><button type="button" className="secondary" onClick={()=>navigate('readings')}>Registrar leitura</button></>:state.loading?<p role="status">Carregando…</p>:state.error?<p role="alert">{state.error}</p>:<>{state.rows.length?<div className="table-scroll"><table><thead><tr>{fields[tab]?.map(([k,l])=><th key={k}>{l}</th>)}</tr></thead><tbody>{state.rows.map((p,i)=><tr key={p.id??i}>{fields[tab]?.map(([k])=><td key={k}>{display(value(p,k),k)}</td>)}</tr>)}</tbody></table></div>:<p className="sheet-empty">Nenhum registro deste veículo.</p>}<button type="button" className="secondary" onClick={()=>navigate(tab)}>Abrir módulo</button></>}
+ <div key={tab} role="tabpanel" id="vehicle-tab-panel">
+ {tab==='summary'?<><div className="sheet-kpis"><div><span>Quilometragem</span><strong>{num(vehicle.odometer)} km</strong></div><div><span>Horímetro <HelpTip text="Horas de uso do motor ou equipamento. O GPS não altera o hodômetro registrado."/></span><strong>{num(vehicle.hourmeter)} h</strong></div><div><span>Modelo</span><strong>{vehicle.model??'—'}</strong></div><div><span>Ano</span><strong>{vehicle.year??'—'}</strong></div></div><button type="button" className="secondary" onClick={()=>navigate('readings')}>Registrar leitura</button></>:state.loading?<p role="status">Carregando…</p>:state.error?<p role="alert">{state.error}</p>:<>{state.rows.length?<div className="table-scroll"><table><thead><tr>{fields[tab]?.map(([k,l])=><th key={k}>{l}</th>)}</tr></thead><tbody>{state.rows.map((p,i)=><tr key={p.id??i}>{fields[tab]?.map(([k])=><td key={k}><span className={isStateKey(k)?'status-pill semantic-pill':'semantic-value'} data-tone={cellTone(k,value(p,k),p,tab)}>{display(value(p,k),k)}</span></td>)}</tr>)}</tbody></table></div>:<p className="sheet-empty">Nenhum registro deste veículo.</p>}<button type="button" className="secondary" onClick={()=>navigate(tab)}>Abrir módulo</button></>}
  </div></section>
 }
