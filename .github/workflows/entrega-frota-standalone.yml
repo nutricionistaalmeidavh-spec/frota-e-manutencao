@@ -14,7 +14,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  tracking-linux:
+    name: Gate GPS integration
+    uses: ./.github/workflows/tracking-linux.yml
+  tracking-windows:
+    name: Gate Windows runtime
+    uses: ./.github/workflows/tracking-runtime.yml
   standalone-windows:
+    needs: [tracking-linux, tracking-windows]
     runs-on: windows-latest
     timeout-minutes: 90
     steps:

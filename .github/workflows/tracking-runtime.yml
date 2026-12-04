@@ -12,12 +12,15 @@ on:
       - 'src/dashboard.js'
       - 'web/tracking.jsx'
       - '.github/workflows/tracking-runtime.yml'
-      - 'package.json'
+      - 'package*.json'
+      - '.github/workflows/entrega-frota-standalone.yml'
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:
   runtime:
+    name: Windows installer and services
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -26,14 +29,18 @@ jobs:
         with:
           node-version: '22'
       - name: Prepare signed-off versioned dependencies
+        timeout-minutes: 5
         run: npm run prepare:tracking
       - name: Install local PostgreSQL and Traccar services
+        timeout-minutes: 13
         shell: powershell
         run: |
           & vendor/tracking/tracking-service.ps1 -Action install
-      - name: Validate real API and simulated cell phones
-        run: node tooling/qa-tracking-real.mjs
+      - name: Smoke test local API and one simulated device
+        timeout-minutes: 3
+        run: node tooling/qa-tracking-real.mjs --smoke
       - name: Verify loopback listeners and backup
+        timeout-minutes: 2
         shell: powershell
         run: |
           foreach ($port in @(5055,8082,55432)) {
@@ -44,9 +51,16 @@ jobs:
           $dump=Get-ChildItem "$env:ProgramData\ArtiSys Tracking\backups\*.dump" | Select-Object -First 1
           if(!$dump -or $dump.Length -lt 100){throw 'Backup missing'}
       - name: Validate optional retention on test telemetry
+        timeout-minutes: 2
         shell: powershell
         run: |
           & vendor/tracking/tracking-service.ps1 -Action retention -RetentionDays 90 -ConfirmRetention
+      - name: Diagnose installed service and port status
+        if: always()
+        shell: powershell
+        run: |
+          Get-Service -Name 'ArtiSysTracking*' -ErrorAction SilentlyContinue | Format-Table Name,Status,StartType
+          Get-NetTCPConnection -State Listen -LocalPort 5055,8082,55432 -ErrorAction SilentlyContinue | Format-Table LocalAddress,LocalPort,OwningProcess
       - name: Stop services
         if: always()
         shell: powershell

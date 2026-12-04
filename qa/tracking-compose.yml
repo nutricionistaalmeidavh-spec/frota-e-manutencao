@@ -1,0 +1,38 @@
+# Disposable, local-only CI environment. Never use these credentials in production.
+services:
+  database:
+    image: postgres:17.12
+    environment:
+      POSTGRES_DB: artisys_tracking
+      POSTGRES_USER: artisys_tracking
+      POSTGRES_PASSWORD: ci-only-disposable
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U artisys_tracking -d artisys_tracking"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  traccar:
+    image: traccar/traccar:6.18.1
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      CONFIG_USE_ENVIRONMENT_VARIABLES: "true"
+      DATABASE_DRIVER: org.postgresql.Driver
+      DATABASE_URL: jdbc:postgresql://database:5432/artisys_tracking
+      DATABASE_USER: artisys_tracking
+      DATABASE_PASSWORD: ci-only-disposable
+      DATABASE_REGISTER_UNKNOWN: "false"
+      PROTOCOLS_ENABLE: osmand
+      OSMAND_PORT: "5055"
+      WEB_PORT: "8082"
+      GEOCODER_ENABLE: "false"
+      GEOLOCATION_ENABLE: "false"
+      FILTER_ENABLE: "true"
+      FILTER_DUPLICATE: "true"
+      FILTER_INVALID: "true"
+      REPORT_PERIOD_LIMIT: "2678400"
+      REPORT_MAX_POSITIONS: "10000"
+    ports:
+      - "127.0.0.1:8082:8082"
+      - "127.0.0.1:5055:5055"

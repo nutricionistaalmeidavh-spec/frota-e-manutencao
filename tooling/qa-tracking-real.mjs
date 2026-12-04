@@ -8,6 +8,7 @@ import {createTraccarClient} from '../runtime/traccar-client.mjs';
 import {DEMO_VEHICLES,demoFrame,prepareDemo,sendDemoPosition} from './tracking-demo.mjs';
 
 const base='http://127.0.0.1:8082/api';
+const smoke=process.argv.includes('--smoke');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function eventually(fn,label){for(let n=0;n<60;n++){try{const v=await fn();if(v)return v}catch{}await wait(1000)}throw Error('Timeout: '+label)}
 await eventually(async()=> (await fetch(base+'/server',{signal:AbortSignal.timeout(3000)})).ok,'Traccar ready');
@@ -29,6 +30,13 @@ try{
  const auth={sessionId:login.session.id,token:login.token};
  const call=(screenId,action,input)=>h.backend.action({screenId,action,input,auth});
  const load=screenId=>h.backend.load({screenId,auth});
+ if(smoke){
+  const assetId='WINDOWS-SMOKE';await call('fleet','save',{assetId,plate:'DEM1A01',odometer:1000});
+  const link=await call('tracking','link',{assetId});
+  await sendDemoPosition(link.identifier,demoFrame(0)[0]);
+  await eventually(async()=> (await load('tracking')).rows.find(x=>x.payload.assetId===assetId)?.payload.position,'Windows service GPS ingest');
+  console.log('PASS: Windows service startup, API authentication and real OsmAnd ingestion');
+ }else{
  const demo=await prepareDemo({call,api});
  const [A,B]=DEMO_VEHICLES.map(v=>v.assetId),a=demo.links.get(A),b=demo.links.get(B);
  assert.notEqual(a.identifier,b.identifier);
@@ -58,11 +66,16 @@ try{
  assert.ok(Math.abs(moved.position.speedKmh-45)<0.2);
  assert.equal(moved.position.battery,94);
  const range={assetId:A,from,to:new Date(Date.now()+1000).toISOString()};
+ const rawEvents=await eventually(async()=>{const events=await api.events(a.deviceId,range);return ['geofenceEnter','geofenceExit'].every(type=>events.some(e=>e.type===type&&e.geofenceId===fence.payload.geofenceId))&&events},'Traccar native geofence enter and exit');
+ console.log('PASS: native Traccar geofence events '+rawEvents.map(e=>e.type).join(','));
  const history=await call('tracking','history',range);
  assert.ok(history.points.length>=10,'persisted GPS history');
  assert.ok(history.points.every(x=>x.deviceId===a.deviceId));
  assert.ok(history.events.some(e=>e.type==='geofenceEnter'&&e.geofenceId===fence.payload.geofenceId),'real geofence enter');
  assert.ok(history.events.some(e=>e.type==='geofenceExit'&&e.geofenceId===fence.payload.geofenceId),'real geofence exit');
+ const recent=await load('tracking');
+ for(const type of ['geofenceEnter','geofenceExit'])assert.ok(recent.recentEvents.some(e=>e.assetId===A&&e.type===type&&e.geofenceId===fence.payload.geofenceId),'dashboard recent '+type);
+ console.log('PASS: app history and dashboard geofence events');
  assert.ok((await call('tracking','export',range)).content.includes('latitude'));
  const before=(await api.devices()).length;await sendDemoPosition(randomUUID().replaceAll('-',''),demoFrame(0)[0]).catch(()=>{});
  assert.equal((await api.devices()).length,before,'unknown device not registered');
@@ -73,4 +86,5 @@ try{
  assert.equal((await load('fleet')).rows.find(x=>x.payload.assetId===A).payload.odometer,1000);
  assert.ok((await call('tracking','history',range)).points.length>0,'history survived rotation');
  console.log('PASS: real Traccar, five demo OsmAnd devices, moving/stopped/stale, PostgreSQL history, export, geofence enter/exit, unknown device, revoke, rotation, unchanged odometer');
+ }
 }finally{await h.close();await rm(dir,{recursive:true,force:true})}

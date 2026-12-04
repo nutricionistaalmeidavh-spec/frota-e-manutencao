@@ -52,8 +52,11 @@ if($Action -eq 'install'){
  New-Item -ItemType Directory -Force $bin | Out-Null
  LockDir $data
  New-Item -ItemType Directory -Force (Join-Path $data 'logs'),(Join-Path $data 'backups') | Out-Null
+ Write-Host '[tracking] Expand Traccar archive'
  ExpandOnce 'traccar.zip' (Join-Path $bin 'traccar') 'tracker-server.jar'
+ Write-Host '[tracking] Expand Java archive'
  ExpandOnce 'java.zip' (Join-Path $bin 'java') 'bin\java.exe'
+ Write-Host '[tracking] Expand PostgreSQL archive'
  ExpandOnce 'postgres.zip' (Join-Path $bin 'postgres') 'bin\postgres.exe'
  Copy-Item (Join-Path $PSScriptRoot 'winsw.exe') (Join-Path $bin 'tracking.exe') -Force
  Copy-Item (Join-Path $PSScriptRoot 'winsw.exe') (Join-Path $bin 'tunnel.exe') -Force
@@ -67,6 +70,7 @@ if($Action -eq 'install'){
  if($LASTEXITCODE -ne 0){throw 'Falha ao autorizar inicializacao do PostgreSQL.'}
  try{
   [IO.File]::WriteAllText($pw,$adminSecret)
+  Write-Host '[tracking] Initialize PostgreSQL cluster'
   Run (Join-Path $pgBin 'initdb.exe') @('-D',$pgData,'-U','artisys_pg_admin','--pwfile',$pw,'--auth-host=scram-sha-256','--auth-local=scram-sha-256','--encoding=UTF8','--locale=C')
  }finally{
   Remove-Item $pw -Force -ErrorAction SilentlyContinue
@@ -77,7 +81,9 @@ if($Action -eq 'install'){
  & icacls.exe $pgData /grant:r '*S-1-5-19:(OI)(CI)M' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' /T /C | Out-Null
  if($LASTEXITCODE -ne 0){throw 'Falha ao proteger o cluster PostgreSQL.'}
  Add-Content (Join-Path $pgData 'postgresql.conf') @("listen_addresses = '127.0.0.1'","port = 55432","max_connections = 30","shared_buffers = '64MB'") -Encoding ASCII
+ Write-Host '[tracking] Register PostgreSQL service'
  Run (Join-Path $pgBin 'pg_ctl.exe') @('register','-N',$pgService,'-D',$pgData,'-S','auto','-U','NT AUTHORITY\LocalService')
+ Write-Host '[tracking] Start PostgreSQL service'
  StartIfStopped $pgService
  $env:PGPASSWORD=$adminSecret
  try{
@@ -126,7 +132,9 @@ if($Action -eq 'install'){
  $serviceXml=ServiceXml $service $java $args $tr
  $serviceXml=$serviceXml.Replace('</service>',"<depend>$pgService</depend></service>")
  [IO.File]::WriteAllText((Join-Path $bin 'tracking.xml'),$serviceXml)
+ Write-Host '[tracking] Register WinSW Traccar service'
  Run (Join-Path $bin 'tracking.exe') @('install')
+ Write-Host '[tracking] Start Traccar service'
  StartTracking
  Write-Host 'Servicos instalados. Abra http://127.0.0.1:8082, crie administrador, desative registro publico e gere token de API.'
 }

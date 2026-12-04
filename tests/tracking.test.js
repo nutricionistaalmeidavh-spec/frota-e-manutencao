@@ -42,3 +42,15 @@ test('pairing QR encodes only HTTPS ingestion URL and the device id; no external
  for(const serverUrl of ['http://gps.example.com','https://user:pass@gps.example.com','https://gps.example.com/api','https://gps.example.com/?token=x',''])assert.equal(trackingPairingUrl({serverUrl,identifier:id}),null);
  assert.equal(trackingPairingUrl({serverUrl:'https://gps.example.com',identifier:'invalid'}),null);
 });
+
+test('Traccar 6.18.1 reports filter by explicit geofence event types, not SQL wildcard',async()=>{
+ const events=[{id:1,type:'geofenceEnter',deviceId:7,geofenceId:3},{id:2,type:'geofenceExit',deviceId:7,geofenceId:3},{id:3,type:'deviceOnline',deviceId:7}];
+ const api=createTraccarClient({getConfig:async()=>({token:'qa'}),fetchImpl:async(url)=>{
+  assert.equal(url.pathname,'/api/reports/events');
+  assert.deepEqual(url.searchParams.getAll('type'),['geofenceEnter','geofenceExit']);
+  return new Response(JSON.stringify(events.filter(e=>url.searchParams.getAll('type').includes(e.type))));
+ }});
+ const range={from:'2026-12-04T10:00:00Z',to:'2026-12-04T11:00:00Z'};
+ assert.deepEqual((await api.events(7,range)).map(e=>e.id),[1,2]);
+ assert.deepEqual((await api.recentEvents([7,8],range)).map(e=>e.id),[1,2]);
+});
