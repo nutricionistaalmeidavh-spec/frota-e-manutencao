@@ -132,7 +132,8 @@
       "start",
       "complete",
       "cancel",
-      "revise"
+      "revise",
+      "attach"
     ],
     "receivables": [
       "settle"
