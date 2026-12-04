@@ -23,6 +23,17 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build:web
           npx playwright install --with-deps chromium
+      - name: Install and verify video encoder
+        timeout-minutes: 3
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version
+          ffprobe -version
+          ffmpeg -hide_banner -loglevel error -f lavfi -i color=black:s=320x240:r=25 -t 1 -c:v libx264 -pix_fmt yuv420p /tmp/munck-encoder-test.mp4
+          ffprobe -v error -show_entries stream=codec_name /tmp/munck-encoder-test.mp4
       - name: Start real Traccar and PostgreSQL
         run: docker compose -f qa/tracking-compose.yml up -d
       - name: Prepare local map of Ribeirao Preto
@@ -48,6 +59,15 @@ jobs:
           npm run preview:web > /tmp/munck-preview.log 2>&1 &
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
           node tooling/record-munck-demo.mjs
+      - name: Preserve raw recording before encoding
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArtiSys-Frota-Loca-Munck-raw
+          path: |
+            demo-artifacts/artisys-frota-munck.webm
+            demo-artifacts/demo-counts.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Encode and validate MP4
         run: |
           ffmpeg -hide_banner -loglevel error -i demo-artifacts/artisys-frota-munck.webm -c:v libx264 -preset fast -crf 23 -pix_fmt yuv420p -movflags +faststart demo-artifacts/ArtiSys-Frota-Loca-Munck.mp4
