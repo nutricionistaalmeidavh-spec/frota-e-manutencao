@@ -31,3 +31,14 @@ test('device association is unique, secrets are not in list, revoke retains hist
  assert.equal((await s.load()).rows[0].payload.active,false);
  const newPair=await s.actions.link({assetId:'V'});assert.notEqual(newPair.identifier,pair.identifier);assert.equal(devices.length,1);
 });
+
+import {trackingPairingUrl} from '../src/tracking-pairing.js';
+test('pairing QR encodes only HTTPS ingestion URL and the device id; no external renderer',()=>{
+ const id='a'.repeat(32),url=new URL(trackingPairingUrl({serverUrl:'https://gps.example.com',identifier:id}));
+ assert.equal(url.origin,'https://gps.example.com');
+ assert.equal(url.searchParams.get('id'),id);
+ assert.equal(url.searchParams.get('buffer'),'true');
+ assert.equal(url.searchParams.get('interval'),'60');
+ for(const serverUrl of ['http://gps.example.com','https://user:pass@gps.example.com','https://gps.example.com/api','https://gps.example.com/?token=x',''])assert.equal(trackingPairingUrl({serverUrl,identifier:id}),null);
+ assert.equal(trackingPairingUrl({serverUrl:'https://gps.example.com',identifier:'invalid'}),null);
+});

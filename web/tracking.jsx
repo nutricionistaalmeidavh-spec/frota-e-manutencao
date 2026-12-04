@@ -3,6 +3,8 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {FileSource,PMTiles,Protocol} from 'pmtiles';
 import './tracking.css';
+import {QRCodeSVG} from 'qrcode.react';
+import {trackingPairingUrl} from '../src/tracking-pairing.js';
 const protocol=new Protocol();maplibregl.addProtocol('pmtiles',protocol.tile);
 const fmtTime=x=>x?new Date(x).toLocaleString('pt-BR'):'—';
 const fmtDuration=ms=>{const m=Math.round((ms??0)/60000);return Math.floor(m/60)+'h '+(m%60)+'min'};
@@ -71,8 +73,11 @@ export function TrackingWorkspace({backend,auth,initial}){
  const range=()=>({assetId:asset,from:new Date(from).toISOString(),to:new Date(to).toISOString()});
  const showHistory=r=>{if(!r)return;setHistory(r);setPlayback(0);setPlaying(false)};
  const rows=data?.rows??[],status=data?.status??{},vehicles=data?.vehicles??[],linked=rows.find(r=>r.payload.assetId===asset)?.payload;
+ const pairingUrl=pair?trackingPairingUrl(pair):null;
+ const archived=vehicles.find(v=>v.assetId===asset)?.archived;
  const paired=rows.filter(r=>r.payload.active);
  const stats=['moving','stopped','offline'].map(s=>[states[s],rows.filter(r=>r.payload.state===s).length]);
+ useEffect(()=>{if(!pair)return;const hide=()=>setPair(null);const timer=setTimeout(hide,120000);const onVisibility=()=>{if(document.hidden)hide()};document.addEventListener('visibilitychange',onVisibility);return()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',onVisibility)}},[pair]);
  const chooseAsset=v=>{setAsset(v);setPair(null);setHistory(null);setPlayback(0);setPlaying(false);setOrderId('');setOrderFence('')};
  const serviceAction=action=>run(()=>control.service(auth,action));
  return <section className="content-panel tracking-workspace">
@@ -91,8 +96,8 @@ export function TrackingWorkspace({backend,auth,initial}){
  {!status.configured&&(!control||!admin)&&<p>Configure o serviço pelo computador principal com um administrador.</p>}
  <div className="tracking-kpis">{stats.map(([label,n])=><div key={label}><span>{label}</span><strong>{n}</strong></div>)}<div><span>Dispositivos vinculados</span><strong>{paired.length}</strong></div></div>
  <label>Veículo<select value={asset} onChange={e=>chooseAsset(e.target.value)}><option value="">Selecione um caminhão</option>{vehicles.map(v=><option key={v.assetId} value={v.assetId}>{v.plate} · {v.assetId}</option>)}</select></label>
- {admin&&status.online&&asset&&<div className="tracking-actions">{linked?.active?<button className="secondary" disabled={busy} onClick={()=>{if(confirm('Revogar este identificador? O celular deixará de transmitir.'))run(async()=>{await call('revoke',{assetId:asset});setPair(null);setNotice('Dispositivo revogado.')})}}>Revogar dispositivo</button>:<button className="primary" disabled={busy} onClick={()=>run(async()=>{const p=await call('link',{assetId:asset});setPair(p)})}>Vincular celular</button>}</div>}
- {pair&&<div className="tracking-pair"><h3>Configurar Traccar Client</h3><p>Instale o aplicativo oficial para Android ou iOS. Informe os dados abaixo e autorize localização em segundo plano durante o expediente. O identificador é um segredo; compartilhe apenas com o motorista responsável.</p><label>Identificador<input readOnly value={pair.identifier} onFocus={e=>e.target.select()}/></label><label>URL do servidor<input readOnly value={pair.serverUrl||'Configure primeiro o endereço HTTPS no desktop.'}/></label><p>Ative armazenamento offline e use intervalo inicial de 30–60 segundos. Confira a primeira posição na tabela. Este identificador não será mostrado novamente; para substituí-lo, revogue e vincule.</p><button className="secondary" onClick={()=>setPair(null)}>Ocultar credenciais</button></div>}
+ {admin&&status.online&&asset&&<div className="tracking-actions">{linked?.active?<button className="secondary" disabled={busy} onClick={()=>{if(confirm('Revogar este identificador? O celular deixará de transmitir.'))run(async()=>{await call('revoke',{assetId:asset});setPair(null);setNotice('Dispositivo revogado.')})}}>Revogar dispositivo</button>:!archived&&<button className="primary" disabled={busy} onClick={()=>run(async()=>{const p=await call('link',{assetId:asset});setPair(p)})}>Vincular celular</button>}</div>}
+ {pair&&<div className="tracking-pair"><h3>Configurar Traccar Client</h3><p>O identificador e o QR ficam visíveis por até dois minutos. Ocultá-los não revoga o dispositivo.</p><p>Instale o aplicativo oficial para Android ou iOS. Informe os dados abaixo e autorize localização em segundo plano durante o expediente. O identificador é um segredo; compartilhe apenas com o motorista responsável.</p><label>Identificador<input readOnly value={pair.identifier} onFocus={e=>e.target.select()}/></label><label>URL do servidor<input readOnly value={pair.serverUrl||'Configure primeiro o endereço HTTPS no desktop.'}/></label>{pairingUrl&&<div><QRCodeSVG value={pairingUrl} size={220} marginSize={4} level="M" role="img" aria-label="QR de configuração do Traccar Client"/><p>Abra o leitor QR dentro do Traccar Client e confira a configuração antes de ativar. Não compartilhe o QR publicamente.</p></div>}<p>Ative armazenamento offline e use intervalo inicial de 30–60 segundos. Confira a primeira posição na tabela. Este identificador não será mostrado novamente; para substituí-lo, revogue e vincule.</p><button className="secondary" onClick={()=>setPair(null)}>Ocultar credenciais</button></div>}
  <label>Mapa offline Protomaps (.pmtiles, opcional)<input type="file" accept=".pmtiles" onChange={e=>setMapFile(e.target.files?.[0]??null)}/></label>
  {!mapFile&&<p>Sem arquivo de mapa, são exibidas coordenadas e trajetos sobre fundo neutro, sem enviar a localização a terceiros.</p>}
  <MapView rows={rows} points={history?.points??noPoints} playback={playback} areas={data?.geofences??[]} mapFile={mapFile}/>

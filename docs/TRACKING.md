@@ -25,3 +25,6 @@ Traccar Apache-2.0, Java Temurin GPLv2 + Classpath Exception, PostgreSQL License
 
 ## Homologação
 CI unitário, contrato e Playwright. Validação real do servidor e do empacotamento deve ser registrada. Testes físicos Android e iOS, CGNAT/Cloudflare, retorno após falta de internet, reinicialização do Windows e restauração dos dois bancos dependem do ambiente de homologação; não tratar simulação como prova de campo.
+
+## Pareamento por QR
+O QR é renderizado localmente com qrcode.react (ISC; gerador MIT) e contém somente a URL HTTPS de ingestão e o identificador do dispositivo, além de intervalo inicial 60 s e buffer offline. Use o leitor dentro do Traccar Client, não a câmera comum. O QR desaparece após dois minutos ou ao ocultar a janela; não é um token expirável e precisa de revogação para invalidar. Sem URL HTTPS, o modo manual continua disponível. Não use o QR em logs, screenshots ou mensagens públicas. Fonte do formato: https://github.com/traccar/traccar-client/blob/master/lib/configuration_service.dart .
