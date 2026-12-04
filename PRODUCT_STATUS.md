@@ -3,8 +3,8 @@
 - Produto: `fleet-maintenance`
 - Banco único: `artisys-frota-manutencao.sqlite`
 - Migrations obrigatórias: `frota/001-initial.sql` + `manutencao/001-initial.sql`
-- Telas contratadas: **26**
-- Ações contratadas: **53**
+- Telas contratadas: **27**
+- Ações contratadas: **60**
 - Dependência paga obrigatória: **nenhuma**
 
 ## Fases 5–6
@@ -40,3 +40,7 @@ $env:ARTISYS_LEGACY_DB="C:\caminho\artisys-frota-manutencao.sqlite"; npm run rel
 - Fotos, assinatura manuscrita identificada e PDF local de orçamento/OS.
 - Recebíveis e baixas parciais, receitas e custos diretos projetados a partir da OS, relatórios de margem comercial e resultado por veículo.
 - Sem rastreamento ou acesso remoto externo nesta rodada (P3/P4). Não é emissão fiscal. Custos diretos da OS não devem repetir abastecimento ou despesas já lançadas. Certificação de banco legado real continua separada.
+
+## P3/P4 — rastreamento
+- Integração API Traccar, vínculo e revogação, mapa MapLibre offline via PMTiles local, consultas, cercas, OS e exportação.
+- Serviços Windows e configuração opcional de túnel; PostgreSQL independente; token protegido via safeStorage. Requer homologação com servidor e dispositivos reais.
