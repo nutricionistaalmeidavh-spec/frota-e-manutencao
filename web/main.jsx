@@ -32,6 +32,7 @@ const shortDate=v=>{if(!v)return '—';const d=new Date(v);return Number.isNaN(d
 const brl=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(v??0)/100);
 const numeric=v=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:2}).format(Number(v??0));
 const screenHelp={
+ 'service-team':'Cadastre operadores e ajudantes para vincular aos serviços.' ,
  'equipment-plans':'Planeje e registre manutenções pelo horímetro ou calendário do equipamento.' ,
  'fleet-import':'Importe veículos, abastecimentos e manutenção via XLSX ou CSV, sem sobrescrever cadastros.',
  customers:'Cadastro dos clientes atendidos.',
@@ -59,9 +60,10 @@ const screenHelp={
  settings:'Gerencie cópias de segurança locais com indicação do que será restaurado.'
 };
 const columns={
+ 'service-team':[['id','Código'],['name','Nome'],['role','Função'],['qualification','Qualificação'],['qualificationExpiresAt','Validade'],['active','Ativo']],
  'equipment-plans':[['id','Código'],['equipmentId','Equipamento'],['name','Plano'],['interval','Intervalo'],['next','Próximo marco'],['due','Vencida']],
  customers:[['id','Código'],['name','Cliente'],['taxId','CPF/CNPJ'],['phone','Telefone']],
- equipment:[['id','Código'],['assetId','Veículo'],['name','Equipamento'],['serialNumber','Série'],['hourmeter','Horas'],['inspectionDue','Próxima inspeção']],
+ equipment:[['id','Código'],['assetId','Veículo'],['name','Equipamento'],['serialNumber','Série'],['hourmeter','Horas'],['inspectionStatus','Inspeção'],['inspectionDue','Próxima inspeção']],
  'service-orders':[['id','OS'],['customerId','Cliente'],['assetId','Veículo'],['description','Serviço'],['scheduledAt','Início previsto'],['status','Situação'],['priceMinor','Valor']],
  receivables:[['id','OS'],['customerId','Cliente'],['amountMinor','Valor'],['settledMinor','Recebido'],['balanceMinor','Saldo'],['marginMinor','Margem direta'],['dueDate','Vencimento']],
  fleet:[['assetId','Código'],['plate','Placa'],['manufacturer','Fabricante'],['model','Modelo'],['year','Ano'],['odometer','KM'],['hourmeter','Horas']],
@@ -89,7 +91,9 @@ function formatValue(value,key){
  if(key==='fuelType')return ({diesel:'Diesel','diesel-s10':'Diesel S10',gasoline:'Gasolina',ethanol:'Etanol',other:'Outro'})[value]??'—';
  if(key==='direction')return value==='income'?'Receita':'Despesa';
  if(key==='next'&&typeof value==='string')return shortDate(value);
- if(key==='inspectionDue')return shortDate(value);
+ if(key==='inspectionDue'||key==='qualificationExpiresAt')return shortDate(value);
+ if(key==='role')return ({operator:'Operador',helper:'Ajudante',both:'Ambas'})[value]??value;
+ if(key==='inspectionStatus')return ({ok:'Aprovado',attention:'Atenção',blocked:'Bloqueado'})[value]??'—';
  if(key==='due.due')return value?'Vencida':'Em dia';
  if(key.includes('Minor'))return brl(value);
  if(['createdAt','issuedAt','dueDate','openedAt','lastReadingAt','licenseExpiresAt','departedAt','completedAt','occurredAt','expiresAt'].includes(key))return shortDate(value);
@@ -108,7 +112,7 @@ const navSections=[
  {name:'CONTROLE DA FROTA',items:['overview','fleet','readings','fuelings','tires','documents','suppliers']},
  {name:'MANUTENÇÃO',items:['preventive-plans','work-orders','schedule','inventory','checklists']},
  {name:'TRANSPORTES E FRETES',items:['freights','drivers','freight-routes','freight-contracts']},
- {name:'SERVIÇOS EXTERNOS',items:['customers','equipment','equipment-plans','service-orders']},
+ {name:'SERVIÇOS EXTERNOS',items:['customers','service-team','equipment','equipment-plans','service-orders']},
  {name:'GESTÃO',items:['receivables','finance','reports','fleet-import','settings']}
 ];
 function actionTitle(screen,action,selected){
@@ -279,6 +283,8 @@ function App(){
           <div><h4>Despesas lançadas</h4>{(unwrap(selected).expenses??[]).length?<ol>{unwrap(selected).expenses.map(x=><li key={x.id}>{x.description} — {brl(x.amountMinor)} ({x.category})</li>)}</ol>:<p>Nenhuma despesa lançada.</p>}</div>
          </div>
         </section>}
+        {screen==='equipment'&&selected&&<section className="freight-detail"><h3>Histórico de inspeções</h3>{(unwrap(selected).inspections??[]).length?<ol>{unwrap(selected).inspections.map(i=><li key={i.id}>{shortDate(i.performedAt)} · {formatValue(i.result,'inspectionStatus')} · {i.inspector} — {i.notes}</li>)}</ol>:<p>Nenhuma inspeção registrada.</p>}</section>}
+        {screen==='equipment-plans'&&selected&&<section className="freight-detail"><h3>Histórico de manutenção</h3>{(unwrap(selected).history??[]).length?<ol>{unwrap(selected).history.map(i=><li key={i.id}>{shortDate(i.occurredAt)} · {i.hourmeter} h · {i.notes} · {brl(i.costMinor)}</li>)}</ol>:<p>Nenhum serviço registrado.</p>}</section>}
         {screen==='service-orders'&&selected&&<CommercialEvidence key={recordId(selected)} backend={backend} auth={auth} record={selected} onChanged={async()=>{setData(await backend.load({screenId:screen,auth}));setRefresh(n=>n+1)}}/>}
         {screen==='work-orders'&&selected&&<p className="help-banner">As ações disponíveis seguem a etapa atual da OS. Para avançar, autorize, inicie e conclua a ordem conforme seu estado.</p>}
         {screen==='freights'&&<p className="help-banner">Use veículos e motoristas cadastrados. Despesas entram no financeiro canônico. O resultado é estimado sobre o valor contratado, não o recebido.</p>}
