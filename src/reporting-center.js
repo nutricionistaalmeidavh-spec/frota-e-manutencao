@@ -69,9 +69,14 @@ export function createReportingCenter({persistence,buildData,getCompany,security
   const id=crypto.randomUUID(),rec={id,productId:'fleet-maintenance',type:data.type,format,title:data.title,sha256:await hash(bytes),size:bytes.byteLength,issuedAt:new Date().toISOString(),metadata:data.filters,actorId:userId(ctx),filename:data.type+'-'+id.slice(0,8)+'.'+format,mimeType:formats[format],contentBase64:encode(bytes)};
   await persistence.putRecord(issued,id,rec,{expectedVersion:0});return {...publicRecord(rec),contentBase64:rec.contentBase64};
  }
+ async function issueLegacy(csv,id,filters,ctx){
+ verify(csv.type,ctx);const bytes=new TextEncoder().encode(csv.content);
+ const rec={id:id??crypto.randomUUID(),productId:'fleet-maintenance',type:csv.type,format:'csv',title:csv.title,sha256:await hash(bytes),size:bytes.byteLength,issuedAt:new Date().toISOString(),metadata:filters,actorId:userId(ctx),filename:csv.type+'.csv',mimeType:formats.csv,contentBase64:encode(bytes)};
+ await persistence.putRecord(issued,rec.id,rec,{expectedVersion:0});return publicRecord(rec);
+ }
  async function download(i,ctx){const r=await persistence.getRecord(issued,String(i.id??''));if(!r)throw Error('Emissão não encontrada.');verify(r.payload.type,ctx);if(!r.payload.contentBase64)throw Error('Emissão antiga sem arquivo original armazenado.');const b=Buffer.from(r.payload.contentBase64,'base64');if(await hash(b)!==r.payload.sha256)throw Error('Arquivo emitido corrompido.');return r.payload;}
  async function saveFavorite(i,ctx){verify(i.type,ctx);const filters=validateReportInput(i),name=String(i.name??'').trim();if(!name||name.length>100)throw Error('Informe um nome de até 100 caracteres.');const id=crypto.randomUUID(),rec={id,name,filters,userId:userId(ctx)};await persistence.putRecord(favorites,id,rec,{expectedVersion:0});return rec;}
  async function removeFavorite(i,ctx){const r=await persistence.getRecord(favorites,String(i.id??''));if(!r||r.payload.userId!==userId(ctx))throw Error('Favorito não encontrado.');await persistence.softDeleteRecord(favorites,r.id,{expectedVersion:r.version});return {removed:true};}
  async function load(ctx){return {catalog:Object.entries(REPORT_CATALOG).filter(([type])=>allowed(type,ctx)).map(([type,d])=>({type,...d})),issued:(await persistence.listRecords(issued)).filter(r=>allowed(r.payload.type,ctx)).map(r=>({...r,payload:publicRecord(r)})),favorites:(await persistence.listRecords(favorites)).map(r=>r.payload).filter(r=>r.userId===userId(ctx)&&allowed(r.filters.type,ctx))};}
- return {preview,emit,download,saveFavorite,removeFavorite,load};
+ return {preview,emit,issueLegacy,download,saveFavorite,removeFavorite,load};
 }
