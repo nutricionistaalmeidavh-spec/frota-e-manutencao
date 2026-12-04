@@ -50,9 +50,9 @@ async function startGPS(){
  for(const v of vehicles)links.push(await call('link',{assetId:v.id}));
  const send=async(n,now)=>{const frame=demoFrame(n,now);for(let i=0;i<links.length;i++){const p=frame[i];if(p)await sendDemoPosition(links[i].identifier,p);}};
  const now=Date.now();
- for(let n=0;n<12;n++)await send(n,now-(12-n)*2000);
+ for(let n=0;n<12;n++){await send(n,Date.now());await wait(2100);}
  await until(async()=>{const d=await host.backend.load({screenId:'tracking',auth});return d.rows.length===3&&d.rows.every(r=>r.payload.position)&&d.rows.filter(r=>r.payload.state==='moving').length===2&&d.rows.filter(r=>r.payload.state==='stopped').length===1;},'três dispositivos com GPS real');
- const historic=await call('history',{assetId:vehicles[0].id,from:new Date(now-60000).toISOString(),to:new Date(now+1000).toISOString()});
+ const historic=await until(async()=>{const h=await call('history',{assetId:vehicles[0].id,from:new Date(now-60000).toISOString(),to:new Date(Date.now()+1000).toISOString()});return h.points.length>3?h:null;},'histórico real com pelo menos quatro posições');
  expect(historic.points.length).toBeGreaterThan(3);
  console.log('[GPS] três dispositivos, histórico persistido:',historic.points.length);
  const point=demoFrame(15)[0];
