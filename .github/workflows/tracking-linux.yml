@@ -1,0 +1,48 @@
+name: Tracking integration Linux
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'runtime/**'
+      - 'src/**'
+      - 'shared/**'
+      - 'migrations/**'
+      - 'tooling/*tracking*'
+      - 'tests/*tracking*'
+      - 'qa/tracking-compose.yml'
+      - '.github/workflows/tracking-linux.yml'
+      - '.github/workflows/entrega-frota-standalone.yml'
+      - 'package*.json'
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  gps-integration:
+    name: GPS API and telemetry (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      COMPOSE_PROJECT_NAME: artisys-tracking-qa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate Docker configuration
+        run: docker compose -f qa/tracking-compose.yml config --quiet
+      - name: Pull versioned Traccar and PostgreSQL images
+        timeout-minutes: 4
+        run: docker compose -f qa/tracking-compose.yml pull
+      - name: Start disposable GPS services
+        timeout-minutes: 3
+        run: docker compose -f qa/tracking-compose.yml up -d
+      - name: Verify real GPS API, devices, history, fences and revocation
+        timeout-minutes: 4
+        run: node tooling/qa-tracking-real.mjs
+      - name: Diagnose service status
+        if: always()
+        run: docker compose -f qa/tracking-compose.yml ps -a
+      - name: Remove disposable services and database
+        if: always()
+        run: docker compose -f qa/tracking-compose.yml down -v --remove-orphans
