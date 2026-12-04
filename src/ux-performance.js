@@ -14,9 +14,11 @@ export function lookupDependencies(screen,action){
  if((['equipment','preventive-plans','documents','checklists'].includes(screen)&&['save','create'].includes(action))||screen==='tires'&&action==='install'||screen==='finance'&&action==='addExpense')return ['fleet'];
  return [];
 }
+// Troca identificadores internos (prefixo:uuid) por um código curto legível.
+export const readableRef=s=>String(s??'').replace(/(?:[a-z][a-z-]*:)?([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,(_m,g)=>'Nº '+g.slice(0,6).toUpperCase());
 export function buildAlerts({documents=[],plans=[],equipmentPlans=[],vehicles=[],drivers=[],people=[],equipment=[],receivables=[],freightReceivables=[],payables=[],canFinance=false,now=new Date().toISOString()}={}){
  const current=Date.parse(now),groups=new Map();
- const add=(screen,severity,label,reference)=>{const key=screen+':'+severity+':'+label,group=groups.get(key)??{id:key,screen,severity,label,count:0,examples:[]};group.count++;if(group.examples.length<3&&reference)group.examples.push(String(reference));groups.set(key,group)};
+ const add=(screen,severity,label,reference)=>{const key=screen+':'+severity+':'+label,group=groups.get(key)??{id:key,screen,severity,label,count:0,examples:[]};group.count++;if(group.examples.length<3&&reference)group.examples.push(readableRef(reference));groups.set(key,group)};
  const due=(date,screen,label,ref)=>{const delta=Date.parse(date)-current;if(!Number.isFinite(delta))return;if(delta<0)add(screen,'critical',label+' vencido(a)',ref);else if(delta<=30*86400000)add(screen,'warning',label+' próximo(a) do vencimento',ref)};
  documents.forEach(p=>due(p.expiresAt,'documents','Documento',p.assetId+' · '+p.id));
  plans.forEach(r=>{if(r.due?.due)add('preventive-plans','critical','Preventiva pendente',r.payload?.assetId+' · '+r.payload?.name);else if(r.due?.state==='upcoming')add('preventive-plans','warning','Preventiva próxima do vencimento',r.payload?.assetId+' · '+r.payload?.name)});
@@ -25,6 +27,6 @@ export function buildAlerts({documents=[],plans=[],equipmentPlans=[],vehicles=[]
  drivers.filter(p=>p.status!=='inactive').forEach(p=>due(p.licenseExpiresAt,'drivers','CNH',p.partyId));
  people.filter(p=>p.active!==false).forEach(p=>due(p.qualificationExpiresAt,'service-team','Qualificação',p.name));
  equipment.forEach(p=>{if(p.inspectionStatus==='blocked'||!p.inspectionDue)add('equipment','critical','Inspeção bloqueada ou ausente',p.name);else due(p.inspectionDue,'equipment','Inspeção',p.name)});
- if(canFinance)for(const [list,screen,label] of [[receivables,'receivables','Recebimento de serviço'],[freightReceivables,'freight-receivables','Recebimento de frete'],[payables,'payables','Pagamento']])for(const p of list)if(p.balanceMinor>0)due(p.dueDate,screen,label,p.id);
+ if(canFinance)for(const [list,screen,label] of [[receivables,'receivables','Recebimento de serviço'],[freightReceivables,'freight-receivables','Recebimento de frete'],[payables,'payables','Pagamento']])for(const p of list)if(p.balanceMinor>0)due(p.dueDate,screen,label,p.description??p.id);
  return [...groups.values()].sort((a,b)=>Number(b.severity==='critical')-Number(a.severity==='critical')||b.count-a.count||a.label.localeCompare(b.label,'pt-BR'));
 }

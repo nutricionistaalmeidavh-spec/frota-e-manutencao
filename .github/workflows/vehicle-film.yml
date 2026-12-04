@@ -96,6 +96,9 @@ jobs:
         timeout-minutes: 10
         env:
           FROTA_FILM: '1'
+          # Campos de data e o botão de arquivo seguem o idioma do processo do Chromium.
+          LANG: pt_BR.UTF-8
+          LANGUAGE: pt_BR:pt
         run: npx playwright test tests/e2e/vehicle-film.spec.mjs --workers=1
       - name: Publicar fotos preparadas
         if: always()

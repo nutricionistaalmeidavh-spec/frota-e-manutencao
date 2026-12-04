@@ -16,6 +16,7 @@ import{HelpTip,ProfileSwitch,useProfile,navSectionsFor,isHidden,OverviewActions,
 import'./ux.css';
 import{MonthlyResults,VehicleSheet}from'./vehicle-sheet.jsx';
 import{trackingSummary,TRACKING_POLL_MS}from'../src/dashboard.js';
+import{readableRef}from'../src/ux-performance.js';
 import'./styles.css';
 import'./premium.css';
 import './ui-polish.css';
@@ -109,6 +110,7 @@ const columnValue=(row,key)=>key.split('.').reduce((o,k)=>o?.[k],key.startsWith(
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function formatValue(value,key){
  if(typeof value==='string'&&UUID.test(value))return 'Nº '+value.slice(0,6).toUpperCase();
+ if(typeof value==='string'&&/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(value))return readableRef(value);
  if(['scheduledAt','scheduledEnd'].includes(key)&&value)return new Date(value).toLocaleString('pt-BR');
  if(key==='fuelType')return ({diesel:'Diesel','diesel-s10':'Diesel S10',gasoline:'Gasolina',ethanol:'Etanol',other:'Outro'})[value]??'—';
  if(key==='direction')return value==='income'?'Receita':'Despesa';
