@@ -80,12 +80,44 @@ test('preparar banco da frota',async({page})=>{
   await open();await page.getByRole('button',{name:'Concluir OS',exact:true}).click();d=page.getByRole('dialog');
   await d.getByTestId('field-workedHours').fill(String(8+i));await d.getByTestId('field-actualCostMinor').fill(String(320+i*90));await d.getByTestId('field-dueDate').fill(new Date(Date.now()+30*86400000).toISOString().slice(0,10));await d.getByRole('button',{name:'Confirmar concluir os'}).click();await expect(d).toHaveCount(0);
  }
+ const future=new Date(Date.now()+180*86400000).toISOString().slice(0,10);
+ for(const [i,v] of vehicles.entries()){
+  console.log('[preparar] manutenção, equipamentos e documentos '+v.id);
+  await page.getByTestId('nav-documents').click();
+  await page.getByRole('button',{name:'Novo documento',exact:true}).first().click();
+  let d=page.getByRole('dialog');
+  await d.getByTestId('field-assetId').selectOption(v.id);
+  for(const [key,value] of Object.entries({id:'CRLV-'+v.id,type:'Licenciamento anual (CRLV)',number:String(2026000130+i),expiresAt:future}))await d.getByTestId('field-'+key).fill(value);
+  await d.getByRole('button',{name:'Confirmar salvar'}).click();await expect(d).toHaveCount(0);
+  await page.getByTestId('nav-preventive-plans').click();
+  await page.getByRole('button',{name:'Novo plano preventivo',exact:true}).first().click();d=page.getByRole('dialog');
+  await d.getByTestId('field-assetId').selectOption(v.id);await d.getByTestId('field-trigger.metric').selectOption('odometer');
+  for(const [key,value] of Object.entries({name:'Revisão de óleo e filtros', 'trigger.interval':'10000','trigger.baseline':String(Number(v.km)-9000+i*800),'metadata.warningLead':'1500'}))await d.getByTestId('field-'+key).fill(value);
+  await d.getByRole('button',{name:'Criar plano',exact:true}).click();await expect(d).toHaveCount(0);
+  await page.getByTestId('nav-work-orders').click();await page.getByRole('button',{name:'Nova ordem de serviço',exact:true}).first().click();d=page.getByRole('dialog');
+  await d.getByTestId('field-assetId').selectOption(v.id);await d.getByTestId('field-type').selectOption('corrective');
+  await d.getByTestId('field-title').fill(['Inspeção do sistema hidráulico','Revisão do conjunto de freios','Verificação de mangueiras e conexões'][i]);
+  await d.getByTestId('field-priority').selectOption(i===1?'high':'normal');
+  await d.getByRole('button',{name:'Criar ordem de serviço',exact:true}).click();await expect(d).toHaveCount(0);
+  await page.getByTestId('nav-equipment').click();await page.getByRole('button',{name:'Novo equipamento',exact:true}).first().click();d=page.getByRole('dialog');
+  await d.getByTestId('field-assetId').selectOption(v.id);
+  for(const [key,value] of Object.entries({id:'EQ-'+v.id,name:['Guindaste articulado 32 t.m','Guindaste articulado 20 t.m','Guindaste articulado 48 t.m'][i],serialNumber:'GH-'+(202100+i),manufacturer:'Palfinger',model:['PK 32000','PK 20000','PK 48000'][i],capacityKg:String([32000,20000,48000][i]),reachM:String([14,10,18][i]),hourmeter:v.hours,inspectionDue:future}))await d.getByTestId('field-'+key).fill(value);
+  await d.getByRole('button',{name:'Confirmar salvar'}).click();await expect(d).toHaveCount(0);
+  await page.getByTestId('nav-checklists').click();await page.getByRole('button',{name:'Novo checklist',exact:true}).first().click();d=page.getByRole('dialog');
+  await d.getByTestId('field-assetId').selectOption(v.id);await d.getByTestId('field-title').fill('Inspeção pré-operacional — '+v.plate);await d.getByTestId('field-status').selectOption(i===1?'attention':'ok');await d.getByRole('button',{name:'Confirmar salvar'}).click();await expect(d).toHaveCount(0);
+ }
+ await page.getByTestId('nav-inventory').click();
+ for(const [sku,quantity] of [['FILTRO-HID-32','12'],['OLEO-HID-46','80'],['MANGUEIRA-3-4','16']]){
+  await page.getByRole('button',{name:'Receber peças',exact:true}).first().click();const d=page.getByRole('dialog');
+  await d.getByTestId('field-sku').fill(sku);await d.getByTestId('field-quantity').fill(quantity);
+  await d.getByRole('button',{name:/Confirmar/}).click();await expect(d).toHaveCount(0);
+ }
  await page.context().storageState({path:statePath,indexedDB:true});
  console.log('[preparar] banco persistido');
 });
-test('gravar ficha com banco previamente populado',async({browser},info)=>{
+test('gravar sistema completo e emitir relatórios',async({browser},info)=>{
  test.skip(process.env.FROTA_FILM!=='1','Gravação comercial opcional');
- test.setTimeout(75000);
+ test.setTimeout(180000);
  const ctx=await browser.newContext({baseURL:'http://127.0.0.1:4173',viewport:{width:1440,height:900},storageState:statePath,recordVideo:{dir:info.outputDir,size:{width:1440,height:900}}});
  const page=await ctx.newPage();page.setDefaultTimeout(8000);page.setDefaultNavigationTimeout(15000);
  const pause=ms=>page.waitForTimeout(ms);
@@ -95,18 +127,34 @@ test('gravar ficha com banco previamente populado',async({browser},info)=>{
  await page.getByTestId('username').fill('gestor');
  await page.getByTestId('password').fill('frota-qa-film-2026');
  await page.getByTestId('auth-submit').click();
- console.log('[gravar] frota');
- await page.getByTestId('nav-fleet').click();
+ const go=async(id,ms=1700)=>{console.log('[gravar] '+id);const nav=page.getByTestId('nav-'+id);await nav.click();await expect(nav).toHaveClass(/on/);await expect(page.locator('main h1')).toBeVisible();await pause(ms);};
+ const save=async(button,filename)=>{const event=page.waitForEvent('download',{timeout:15000});await button.click();const item=await event;await item.saveAs(info.outputPath(filename));console.log('[exportação] '+filename);};
+ await go('overview',2800);
+ await go('fleet',2200);
  await page.getByRole('button',{name:'Ver detalhes de MUNCK-01'}).click();
  const ficha=page.getByRole('region',{name:'Ficha do veículo'});
- await expect(ficha.getByRole('img',{name:'Foto de RTA4C21'})).toBeVisible();
- await ficha.scrollIntoViewIfNeeded();
- await expect(ficha.getByText('Receita',{exact:true})).toBeVisible();
- await pause(1800);
- for(const name of ['Patrimônio','Comparativos','Abastecimentos','Serviços','Financeiro','Exportações']){console.log('[gravar] '+name);await ficha.getByRole('tab',{name,exact:true}).click();await pause(1800);}
- const download=page.waitForEvent('download');await ficha.getByRole('button',{name:'PDF executivo'}).click();await (await download).saveAs(info.outputPath('Ficha-executiva.pdf'));
- await page.getByTestId('nav-reports').click();await page.getByRole('button',{name:'Emissão de fichas',exact:true}).click();await pause(1800);
- await writeFile(info.outputPath('CREDITOS.txt'),'Dados fictícios e fotografias de referência, redimensionadas.\n'+vehicles.map(v=>v.credit+' — '+v.source).join('\n')+'\nhttps://creativecommons.org/licenses/by-sa/4.0/\nhttps://creativecommons.org/publicdomain/zero/1.0/');
+ await expect(ficha.getByRole('img',{name:'Foto de RTA4C21'})).toBeVisible();await ficha.scrollIntoViewIfNeeded();await pause(2400);
+ for(const name of ['Patrimônio','Comparativos','Abastecimentos','Serviços','Financeiro','Documentos','Revisões','Exportações']){
+  console.log('[ficha] '+name);await ficha.getByRole('tab',{name,exact:true}).click();await pause(1500);
+ }
+ await save(ficha.getByRole('button',{name:'PDF executivo',exact:true}),'Ficha-MUNCK-01.pdf');
+ await save(ficha.getByRole('button',{name:'Excel analítico',exact:true}),'Ficha-MUNCK-01.xlsx');
+ for(const id of ['schedule','readings','equipment','preventive-plans','work-orders','checklists','inventory','fuelings','documents','customers','service-orders','receivables','finance','payables','analytics','tracking'])await go(id);
+ await go('reports');
+ const reports=page.getByRole('region',{name:'Central de relatórios'});
+ const catalog=reports.getByLabel('Tipo de relatório');
+ for(const type of ['vehicle-profit','financial-detail','maintenance-history','fuel-consumption','commercial-margin']){
+  await catalog.selectOption(type);
+  await reports.getByRole('button',{name:'Gerar prévia',exact:true}).click();
+  await expect(reports.locator('.reporting-preview')).toBeVisible();await pause(1200);
+  await save(reports.getByRole('button',{name:'Baixar PDF',exact:true}),type+'.pdf');
+  await save(reports.getByRole('button',{name:'Baixar XLSX',exact:true}),type+'.xlsx');
+ }
+ await reports.getByRole('button',{name:'Emissão de fichas',exact:true}).click();
+ await save(reports.getByRole('button',{name:'PDF executivo',exact:true}),'Frota-consolidada.pdf');
+ await save(reports.getByRole('button',{name:'Excel analítico',exact:true}),'Frota-consolidada.xlsx');
+ await pause(2400);await go('settings');await go('overview',2200);
+ await writeFile(info.outputPath('CREDITOS.txt'),'Dados fictícios e fotografias de referência, redimensionadas.\\n'+vehicles.map(v=>v.credit+' — '+v.source).join('\\n')+'\\nhttps://creativecommons.org/licenses/by-sa/4.0/\\nhttps://creativecommons.org/publicdomain/zero/1.0/');
  }finally{await ctx.close();}
- await video.saveAs(info.outputPath('Ficha-do-Veiculo.webm'));
+ await video.saveAs(info.outputPath('ArtiSys-Frota-Completo.webm'));
 });
