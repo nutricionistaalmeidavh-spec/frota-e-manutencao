@@ -90,6 +90,19 @@ export function createCommercialServices({persistence,fleet}){
     const quote=billing(i);
     return jobs.save({id,customerId,assetId,equipmentId,description:str(i.description,'serviço'),address:str(i.address,'endereço'),operator:str(i.operator,'operador'),helpers:optional(i.helpers),scheduledAt,scheduledEnd,...quote,status:'draft',createdAt:new Date().toISOString(),settlements:[]},{expectedVersion:0});
    }),
+   attach:i=>serial(()=>mutate(i,p=>{
+    status(p,'in-progress');
+    if(!['photo','signature'].includes(i.kind))throw Error('Tipo de evidência inválido.');
+    if(typeof i.data!=='string'||i.data.length>100000||!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(i.data))throw Error('Imagem inválida ou acima do limite.');
+    const [,encoded]=i.data.split(',');
+    let binary;try{binary=atob(encoded)}catch{throw Error('Imagem inválida.')}
+    const png=i.data.startsWith('data:image/png')&&binary.startsWith('\x89PNG\r\n\x1a\n'),jpeg=i.data.startsWith('data:image/jpeg')&&binary.startsWith('\xff\xd8\xff');
+    if(!png&&!jpeg)throw Error('Formato de imagem inválido.');
+    const evidence=p.evidence??[];
+    if(i.kind==='photo'&&evidence.filter(e=>e.kind==='photo').length>=5)throw Error('Limite de cinco fotos por OS.');
+    if(i.kind==='signature'&&evidence.some(e=>e.kind==='signature'))throw Error('Assinatura já registrada.');
+    return {...p,evidence:[...evidence,{id:crypto.randomUUID(),kind:i.kind,data:i.data,signer:i.kind==='signature'?str(i.signer,'nome do assinante'):null,createdAt:new Date().toISOString()}]};
+   })),
    revise:i=>serial(()=>mutate(i,p=>{status(p,'draft');return {...p,...billing(i)}})),
    authorize:i=>serial(()=>mutate(i,async p=>{
     status(p,'draft');
