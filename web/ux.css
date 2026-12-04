@@ -1,0 +1,68 @@
+/* Ajuda contextual (?) */
+.help-tip-wrap{position:relative;display:inline-flex;vertical-align:middle;margin-left:6px}
+.help-tip-wrap .help-tip{display:inline-grid!important}
+.help-tip{width:20px;height:20px;min-width:20px;padding:0;border-radius:50%;border:1.5px solid #9bb0bd;background:transparent;color:#5f7684;font:700 11px/1 Inter,system-ui,sans-serif;cursor:help;display:inline-grid;place-items:center}
+.help-tip:hover,.help-tip:focus-visible,.help-tip[aria-expanded="true"]{border-color:#1f6f8b;color:#1f6f8b;outline:none;box-shadow:0 0 0 3px #1f6f8b22}
+.help-tip-wrap .help-pop[hidden]{display:none!important}
+.help-tip-wrap .help-pop{position:absolute;z-index:60;left:50%;top:calc(100% + 8px);transform:translateX(-50%);width:max-content;max-width:280px;background:#17324d;color:#f1f7fa!important;font:500 12.5px/1.45 Inter,system-ui,sans-serif;letter-spacing:0;text-transform:none;padding:10px 12px;border-radius:9px;box-shadow:0 10px 30px #0b1d2a40;white-space:normal;text-align:left}
+.sidebar .help-tip{border-color:#6f8fa1;color:#bcd2de}.sidebar .help-pop{left:0;transform:none}
+
+/* Perfil da operação */
+.profile-switch{display:grid;gap:6px;margin:16px 6px 0;padding:12px;border:1px dashed #ffffff2e;border-radius:10px;color:#9db8c8;font-size:11px;font-weight:700;letter-spacing:.02em}
+.profile-switch span{display:flex;align-items:center}
+.profile-switch select{width:100%;min-height:38px;border-radius:8px;border:1px solid #ffffff30;background:#ffffff12;color:#fff;font:600 13px Inter,system-ui,sans-serif;padding:0 8px}
+.profile-switch select option{color:#172b3a}
+
+/* Visão geral: cards de ação */
+.action-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:16px;margin-bottom:28px}
+.action-card{background:#fff;border:1px solid #dce6eb;border-left:4px solid #b9cbd5;border-radius:14px;padding:18px 18px 16px;display:flex;flex-direction:column;gap:6px;box-shadow:0 4px 13px #18394a07}
+.action-card.tone-danger{border-left-color:#e2574c}.action-card.tone-warn{border-left-color:#d99a00}.action-card.tone-info{border-left-color:#1f6f8b}.action-card.tone-good{border-left-color:#22a06b}
+.action-top{display:flex;align-items:center;justify-content:space-between;color:#5d7180;font-size:13px;font-weight:600}
+.action-card strong{font-size:30px;line-height:1.1;color:#172b3a;letter-spacing:-.01em}
+.action-card.tone-danger strong{color:#b8372c}
+.action-card p{margin:0;color:#3b5363;font-size:13.5px;min-height:38px}
+.action-card button{align-self:flex-start;margin-top:4px;padding:6px 0;border:0;background:none;color:#1f6f8b;font:700 13.5px Inter,system-ui,sans-serif;display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+.action-card button:hover{text-decoration:underline}
+
+/* Telas vazias */
+.empty-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:6px}
+
+/* Orçamento ao vivo */
+.live-total{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;margin:4px 0 14px;padding:14px 16px;border:1px solid #cfe2ea;background:#f2f8fa;border-radius:12px}
+.live-total span{font-size:12px;font-weight:700;color:#5d7180;letter-spacing:.04em;text-transform:uppercase}
+.live-total strong{font-size:24px;color:#172b3a}.live-total small{color:#5d7180;font-size:13px}
+
+/* Importação em etapas */
+.import-steps{list-style:none;display:flex;gap:10px;margin:0 0 20px;padding:0;flex-wrap:wrap}
+.import-steps li{flex:1;min-width:160px;display:flex;align-items:center;gap:10px;padding:11px 14px;border:1px solid #dce6eb;border-radius:12px;background:#fff;color:#5d7180;font-size:13.5px;font-weight:600}
+.import-steps li span{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#e4ecf0;font-weight:800;color:#3b5363;flex:none}
+.import-steps li.on{border-color:#1f6f8b;color:#172b3a}.import-steps li.on span{background:#1f6f8b;color:#fff}
+.import-steps li.done span{background:#22a06b;color:#fff}
+.import-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,320px);gap:22px;align-items:start}
+.import-main{display:grid;gap:14px}
+.import-main>label{display:grid;gap:6px;font-weight:700;font-size:13px}
+.drop-zone{border:2px dashed #b9d2dd;border-radius:14px;padding:22px;background:#fafcfd;text-align:center;cursor:pointer}
+.drop-zone strong{font-size:15px}.drop-zone small{display:block;color:#5d7180;font-weight:500;margin:4px 0 10px}
+.advanced{border:1px solid #dce6eb;border-radius:12px;padding:10px 14px;background:#fff}
+.advanced summary{cursor:pointer;font-weight:700;font-size:13.5px;color:#1f6f8b;min-height:28px;display:flex;align-items:center}
+.advanced[open]{display:grid;gap:12px}.advanced label{display:grid;gap:6px;font-size:13px;font-weight:700}
+.import-summary{border:1px solid #dce6eb;border-radius:14px;background:#fff;padding:16px 18px;font-size:13.5px;color:#3b5363}
+.import-summary h3{margin:0 0 8px;font-size:14px;color:#172b3a}.import-summary ul{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+.import-summary .warn{color:#8a6400}.import-summary p{margin:0}
+@media(max-width:860px){.import-grid{grid-template-columns:1fr}}
+
+/* Ficha do veículo */
+.vehicle-sheet{margin-top:14px;border:1px solid #dce6eb;border-radius:14px;background:#fff;padding:18px}
+.sheet-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px;margin-bottom:14px}
+.sheet-kpis>div{background:#f6f9fb;border-radius:10px;padding:12px 14px}.sheet-kpis span{display:flex;align-items:center;font-size:12px;color:#5d7180;font-weight:600}.sheet-kpis strong{display:block;font-size:20px;margin-top:4px;color:#172b3a}
+.sheet-kpis .caution{color:#b8372c}
+.vehicle-sheet h4{margin:4px 0 8px;font-size:14px}
+.sheet-plans{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:6px}
+.sheet-plans li{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:9px 12px;border:1px solid #eef2f5;border-radius:10px;font-size:13.5px}
+.sheet-plans li span:not(.status-pill){color:#5d7180}.sheet-plans .status-pill{margin-left:auto}
+.sheet-empty{margin:0 0 12px;color:#5d7180;font-size:13.5px}
+.sheet-actions{display:flex;flex-wrap:wrap;gap:8px}
+
+.import-main>label>span{display:flex;align-items:center}
+.import-main select{min-height:44px;border:1px solid #c9d6de;border-radius:10px;padding:0 12px;font:500 14px Inter,system-ui,sans-serif;background:#fff;color:#172b3a}
+.drop-zone input[type=file]{font:500 13px Inter,system-ui,sans-serif}

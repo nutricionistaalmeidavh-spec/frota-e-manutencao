@@ -7,14 +7,15 @@ test('despesas importadas e identidade da empresa em tela mobile',async({page},t
  await expect(page.getByText('Frota + Manutenção Preventiva')).toBeVisible();
  const nav=async id=>{await page.getByRole('button',{name:'Abrir navegação'}).click();await page.getByTestId('nav-'+id).click()};
  await nav('fleet-import');
+ await page.getByText('Avançado: escolher colunas manualmente ou colar CSV').click();
  await page.getByLabel('Conteúdo CSV').fill('codigo;placa;km;horimetro\nP6;ABC1D23;1000;10');
  await page.getByRole('button',{name:'Conferir linhas'}).click();
  await expect(page.getByText('1 linha(s) apta(s)')).toBeVisible();
  page.once('dialog',d=>d.accept());
  await page.getByRole('button',{name:'Importar válidos'}).click();
  await expect(page.getByText('1 registro(s) importado(s)')).toBeVisible();
- await page.getByLabel('Tipo de dados').selectOption('expenses');
- await page.getByLabel('Veículo da planilha').selectOption('P6');
+ await page.getByLabel('O que você vai importar').selectOption('expenses');
+ await page.getByLabel('De qual caminhão é esta planilha?').selectOption('P6');
  await page.getByLabel('Conteúdo CSV').fill('codigo;descricao;data;valor;vencimento;pagamento;forma\nE1;Seguro;01/11/2026;100,01;10/11/2026;05/11/2026;PIX');
  await page.getByRole('button',{name:'Conferir linhas'}).click();
  await expect(page.getByText('1 linha(s) apta(s)')).toBeVisible();
@@ -24,7 +25,7 @@ test('despesas importadas e identidade da empresa em tela mobile',async({page},t
  await nav('finance');
  await expect(page.locator('tbody')).toContainText('Seguro');
  await page.getByLabel('De',{exact:true}).fill('2026-12-01');
- await expect(page.getByRole('heading',{name:'Ainda não há registros nesta área'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Nenhum registro para os filtros escolhidos'})).toBeVisible();
  await expect(page.locator('tbody')).toHaveCount(0);
  await page.getByRole('button',{name:'Limpar filtros'}).click();
  await expect(page.locator('tbody')).toContainText('100,01');

@@ -6,6 +6,7 @@ test('P4 pagina registros e conserva foco durante busca',async({page})=>{
  await expect(page.getByText('Frota + Manutenção Preventiva')).toBeVisible();
  await page.getByTestId('nav-fleet-import').click();
  const csv='codigo;placa;km;horimetro\n'+Array.from({length:55},(_,i)=>'P4-'+String(i).padStart(3,'0')+';ABC'+String(i).padStart(4,'0')+';1000;10').join('\n');
+ await page.getByText('Avançado: escolher colunas manualmente ou colar CSV').click();
  await page.getByLabel('Conteúdo CSV').fill(csv);
  await page.getByRole('button',{name:'Conferir linhas'}).click();
  await expect(page.getByText('55 linha(s) apta(s)')).toBeVisible();

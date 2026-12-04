@@ -11,6 +11,7 @@ test('importação, orçamento, execução e recebimento comercial',async({page}
  await page.getByRole('button',{name:'Salvar identidade'}).click();
  await expect(page.getByText('Identidade salva.',{exact:true})).toBeVisible();
  await page.getByTestId('nav-fleet-import').click();
+ await page.getByText('Avançado: escolher colunas manualmente ou colar CSV').click();
  await page.getByLabel('Conteúdo CSV').fill('codigo;placa;km;horimetro\nV-E2E;ABC1D23;1500;10');
  await page.getByRole('button',{name:'Conferir linhas'}).click();
  await expect(page.getByText('1 linha(s) apta(s)')).toBeVisible();
@@ -18,13 +19,13 @@ test('importação, orçamento, execução e recebimento comercial',async({page}
  await page.getByRole('button',{name:'Importar válidos'}).click();
  await expect(page.getByText('1 registro(s) importado(s)')).toBeVisible();
  await page.getByTestId('nav-customers').click();
- await page.getByRole('button',{name:'Salvar',exact:true}).click();
+ await page.getByRole('button',{name:'Novo cliente',exact:true}).click();
  await page.getByTestId('field-id').fill('C-E2E');
  await page.getByTestId('field-name').fill('Cliente de teste');
  await page.getByRole('button',{name:'Confirmar salvar'}).click();
  await expect(page.locator('tbody')).toContainText('Cliente de teste');
  await page.getByTestId('nav-service-orders').click();
- await page.getByRole('button',{name:'Criar',exact:true}).click();
+ await page.getByRole('button',{name:'Novo serviço',exact:true}).click();
  const field=key=>page.getByTestId('field-'+key);
  await field('customerId').selectOption('C-E2E');
  await page.getByLabel('Veículo',{exact:false}).selectOption('V-E2E');
@@ -33,7 +34,7 @@ test('importação, orçamento, execução e recebimento comercial',async({page}
  await field('operator').fill('Operador de teste');
  await field('scheduledAt').fill('2026-12-05T10:00');
  await field('scheduledEnd').fill('2026-12-05T15:00');
- await page.getByLabel('Modalidade',{exact:false}).selectOption('hour');
+ await page.getByTestId('field-billingMode').selectOption('hour');
  await field('rateMinor').fill('150');
  await field('estimatedUnits').fill('2');
  await page.getByRole('button',{name:'Confirmar criar'}).click();
