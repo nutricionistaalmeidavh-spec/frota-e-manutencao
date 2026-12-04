@@ -3,8 +3,8 @@
 - Produto: `fleet-maintenance`
 - Banco único: `artisys-frota-manutencao.sqlite`
 - Migrations obrigatórias: `frota/001-initial.sql` + `manutencao/001-initial.sql`
-- Telas contratadas: **19**
-- Ações contratadas: **37**
+- Telas contratadas: **26**
+- Ações contratadas: **53**
 - Dependência paga obrigatória: **nenhuma**
 
 ## Fases 5–6
@@ -32,3 +32,11 @@ $env:ARTISYS_LEGACY_DB="C:\caminho\artisys-frota-manutencao.sqlite"; npm run rel
 - P1: custos de OS, baixa de peças e combustível projetados exclusivamente de fatos operacionais persistidos, evitando lançamentos duplicados e preservando backup/recovery. Nova integração não altera estrutura SQL dos dados anteriores.
 - P2: relatório de custos operacionais, histórico de manutenção, abastecimentos/consumo e margem de fretes.
 - A release deve ser publicada somente após QA de `main` aprovado; certificação de migração de banco legado exige arquivo legado real e continua procedimento separado.
+
+## Expansão P0/P1/P2/P5
+- Importação local CSV e XLSX (primeira aba, 1.000 linhas por lote, mapeamento de cabeçalhos) de veículos, abastecimentos e manutenções históricas.
+- Clientes, operadores, ajudantes, equipamentos, inspeções e preventivas independentes.
+- Orçamento/OS comercial, cobrança fechada, horária, por diária ou km, agenda consolidada, impedimento de dupla utilização de veículo.
+- Fotos, assinatura manuscrita identificada e PDF local de orçamento/OS.
+- Recebíveis e baixas parciais, receitas e custos diretos projetados a partir da OS, relatórios de margem comercial e resultado por veículo.
+- Sem rastreamento ou acesso remoto externo nesta rodada (P3/P4). Não é emissão fiscal. Custos diretos da OS não devem repetir abastecimento ou despesas já lançadas. Certificação de banco legado real continua separada.
