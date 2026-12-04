@@ -7,6 +7,10 @@ on:
       - 'runtime/traccar-client.mjs'
       - 'src/tracking.js'
       - 'tooling/qa-tracking-real.mjs'
+      - 'tooling/tracking-demo.mjs'
+      - 'tests/tracking-demo.test.js'
+      - 'src/dashboard.js'
+      - 'web/tracking.jsx'
       - '.github/workflows/tracking-runtime.yml'
       - 'package.json'
   workflow_dispatch:

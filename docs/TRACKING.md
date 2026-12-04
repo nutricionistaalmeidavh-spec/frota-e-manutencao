@@ -6,7 +6,7 @@
 - Apenas OsmAnd HTTP (5055, loopback), API REST (8082, loopback), PostgreSQL (55432, loopback). Nenhuma porta de entrada aberta no firewall. Nenhum geocoder pago.
 - MapLibre + arquivo PMTiles Protomaps local selecionado pelo usuário. Sem mapa-base não há ruas: coordenadas/traçado em fundo neutro. Obtenha um recorte de sua região com a ferramenta open-source PMTiles/Protomaps, conserve a atribuição OpenStreetMap e a licença ODbL. Nenhum mapa é baixado silenciosamente.
 - Identificador aleatório de 128 bits é um segredo compartilhado, não autenticação forte. Revogação troca o identificador e desabilita o dispositivo. Não publicar coordenadas ou segredos em logs, prints ou chamados.
-- Integração REST consultada a cada 10 s. Não altera odômetro nem horímetro. Posições em atraso são indicadas.
+- Integração REST consultada a cada 5 s. Não altera odômetro nem horímetro. Posições em atraso são indicadas.
 
 ## Instalação Windows
 1. Instale o ArtiSys pelo instalador que inclui os arquivos de distribuição verificados. Na tela Rastreamento, escolha Instalar serviços GPS. Confirme o UAC. Se houver conflito com portas ou dados existentes o instalador para sem os substituir. Os serviços são ArtiSysTracking, ArtiSysTrackingPostgres e, quando escolhido, ArtiSysTrackingTunnel.
@@ -31,3 +31,11 @@ O QR é renderizado localmente com qrcode.react (ISC; gerador MIT) e contém som
 
 ## Retenção de telemetria (opcional)
 Na configuração do rastreamento, o administrador pode aplicar retenção de 30 a 3650 dias. A ação solicita confirmação explícita no Windows, pausa o Traccar, gera backup PostgreSQL, exclui eventos e posições antigos em transação e preserva a última posição dos dispositivos e posições referenciadas por eventos ainda mantidos. O serviço volta ao estado anterior. Não há limpeza automática ou política padrão imposta. Backups antigos podem continuar contendo dados removidos; defina o prazo de guarda de backups separadamente. A limpeza pode limitar a consulta de OS antigas. Valide em banco de teste antes da produção.
+
+## Demonstração GPS sem dispositivo físico
+A rotina `node tooling/qa-tracking-real.mjs` é exclusiva de uma instância Traccar recém-criada e descartável; não execute no serviço de um cliente. O workflow Tracking runtime Windows provisiona o mesmo Traccar e PostgreSQL do instalador. O módulo `tooling/tracking-demo.mjs` cria cinco veículos DEMO-MUNCK com placas de teste, transmite OsmAnd somente ao loopback a cada dois segundos e marca a telemetria como fictícia. Dois veículos se deslocam, dois permanecem parados e um envia apenas uma posição antiga. As coordenadas são ilustrativas na região de Ribeirão Preto e não constituem rotas viárias verificadas. A interface atual consulta a cada cinco segundos. O mapa-base exige PMTiles local (não incluído). A rotina valida histórico, velocidade, bateria, cercas e integridade do odômetro, sem filmar. O SQLite temporário é removido; descarte também o servidor Traccar de QA ao terminar. Não inclui simulador no instalador, não envia GPS à nuvem e não usa serviços pagos.
+
+O painel inicial também mostra dispositivos ativos sem sinal; indisponibilidade do servidor não é interpretada como zero. A consulta de GPS nunca modifica o hodômetro operacional.
+
+### Recorte offline para demonstração
+Instale o CLI open source PMTiles (https://github.com/protomaps/go-pmtiles/releases). Escolha um build oficial em https://maps.protomaps.com/builds ou um arquivo local. Execute `node tooling/prepare-demo-map.mjs <arquivo-ou-URL>`. O comando extrai apenas Ribeirão Preto e verifica o arquivo, sem baixar o planeta inteiro. Abra o arquivo local em Rastreamento. Não existe download automático nem uso dos servidores de tiles públicos durante o rastreamento. A produção de vídeo deve receber este arquivo explicitamente; o recorte não comprova que o trajeto sintético siga ruas reais.
