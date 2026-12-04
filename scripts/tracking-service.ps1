@@ -34,7 +34,7 @@ function ExpandOnce($zip,$dest,$required) {
 function XmlEscape($v) {return [Security.SecurityElement]::Escape([string]$v)}
 function ServiceXml($id,$exe,$arguments,$working) {
  $ex=XmlEscape $exe;$ar=XmlEscape $arguments;$wd=XmlEscape $working;$logs=XmlEscape (Join-Path $data 'logs')
- return "<service><id>$id</id><name>$id</name><executable>$ex</executable><arguments>$ar</arguments><workingdirectory>$wd</workingdirectory><startmode>Automatic</startmode><delayedAutoStart>true</delayedAutoStart><onfailure action='restart' delay='10 sec'/><logpath>$logs</logpath><log mode='roll'/><serviceaccount><username>NT AUTHORITY\LocalService</username></serviceaccount></service>"
+ return "<service><id>$id</id><name>$id</name><description>ArtiSys - $id</description><executable>$ex</executable><arguments>$ar</arguments><workingdirectory>$wd</workingdirectory><startmode>Automatic</startmode><delayedAutoStart>true</delayedAutoStart><onfailure action='restart' delay='10 sec'/><logpath>$logs</logpath><log mode='roll'/><serviceaccount><username>NT AUTHORITY\LocalService</username></serviceaccount></service>"
 }
 function StopIfRunning($name) { $s=Get-Service $name -ErrorAction SilentlyContinue;if($s -and $s.Status -ne 'Stopped'){Stop-Service $name -Force -ErrorAction Stop;$s.WaitForStatus('Stopped',[TimeSpan]::FromSeconds(40))} }
 function StartIfStopped($name) { $s=Get-Service $name -ErrorAction Stop;if($s.Status -ne 'Running'){Start-Service $name;$s.WaitForStatus('Running',[TimeSpan]::FromSeconds(40))} }
