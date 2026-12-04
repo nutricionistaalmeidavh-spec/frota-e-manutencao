@@ -38,6 +38,7 @@
     "checklists",
     "customers",
     "equipment",
+    "equipment-plans",
     "service-orders",
     "receivables",
     "finance",
@@ -130,7 +131,8 @@
       "authorize",
       "start",
       "complete",
-      "cancel"
+      "cancel",
+      "revise"
     ],
     "receivables": [
       "settle"
@@ -138,6 +140,10 @@
     "fleet-import": [
       "preview",
       "apply"
+    ],
+    "equipment-plans": [
+      "save",
+      "perform"
     ]
   }
 }
