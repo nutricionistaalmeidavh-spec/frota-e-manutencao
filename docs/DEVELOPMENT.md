@@ -23,7 +23,7 @@ npm start
 | GPS runtime Windows | [tracking-runtime.yml](../.github/workflows/tracking-runtime.yml) | Instalação, serviços, listeners, backup, retenção |
 | Build e release | [entrega-frota-standalone.yml](../.github/workflows/entrega-frota-standalone.yml) | EXE, latest.yml, blockmap, SHA256SUMS e manifesto |
 
-O [CI principal](../.github/workflows/ci-frota-main.yml) roda em PR e main. Os workflows GPS têm filtros de caminhos para PR e admitem execução manual. A release invoca os dois como gates independentes antes do build. Em falha, diagnostique o job específico e reexecute somente o necessário no mesmo commit; após corrigir código, valide no novo SHA. Nunca considere uma execução de outro commit como evidência do atual.
+O [CI principal](../.github/workflows/ci-frota-main.yml) roda em PR e main. Os workflows GPS têm filtros de caminhos para PR e push na main e admitem execução manual. A release invoca os dois como gates independentes antes do build. Em falha, diagnostique o job específico e reexecute somente o necessário no mesmo commit; após corrigir código, valide no novo SHA. Nunca considere uma execução de outro commit como evidência do atual.
 
 ### GPS descartável no Linux
 
@@ -46,7 +46,7 @@ O build prepara dependências de rastreamento verificadas, compila o web e produ
 
 ## Publicação
 
-A publicação em main executa gates GPS, QA, build e verificação de EXE/manifestos. Resolve a versão sem sobrescrever tags existentes; usa prefixo frota-v. O GitHub Releases é o canal do updater. O Drive é opcional; se o secret estiver configurado, erros da etapa de sincronização podem bloquear o fluxo. Não coloque tokens em arquivos, instaladores ou logs. Consulte [AUTO_UPDATE](AUTO_UPDATE.md) e o workflow real. O workflow atual também roda em push de documentação na main, portanto uma alteração documental pode disparar novo build/release.
+A publicação é exclusivamente manual, em Actions → Validar, empacotar e publicar Frota → Run workflow, selecionando main. Executa gates GPS, QA, build e verificação de EXE/manifestos. Resolve a versão sem sobrescrever tags existentes; usa prefixo frota-v. O GitHub Releases é o canal do updater. O Drive é opcional; se o secret estiver configurado, erros da etapa de sincronização podem bloquear o fluxo. Não coloque tokens em arquivos, instaladores ou logs. Consulte [AUTO_UPDATE](AUTO_UPDATE.md) e o workflow real. Push e merge não iniciam a publicação. O CI principal continua automático, inclusive seu build de validação, sem publicar instalador. Os gates GPS automáticos são limitados aos caminhos relevantes.
 
 ## Migração e homologação
 

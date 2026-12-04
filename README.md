@@ -97,7 +97,7 @@ npx playwright install chromium
 npm run qa:web
 ```
 
-No Windows, gere o instalador com `npm run build:win` (prepara componentes GPS versionados e compila a interface; não publica automaticamente). A saída fica em `release/`. A publicação pelo GitHub Actions exige QA e gates GPS Linux/Windows. O atualizador consulta releases ao abrir e a cada seis horas, solicita autorização para baixar e depois instalar, e cria backup antes da instalação.
+No Windows, gere o instalador com `npm run build:win` (prepara componentes GPS versionados e compila a interface; não publica automaticamente). A saída fica em `release/`. A publicação é manual: em [Actions → Validar, empacotar e publicar Frota](https://github.com/nutricionistaalmeidavh-spec/frota-e-manutencao/actions/workflows/entrega-frota-standalone.yml), selecione main e Run workflow. Exige QA e gates GPS Linux/Windows; merges não publicam versões. O atualizador consulta releases ao abrir e a cada seis horas, solicita autorização para baixar e depois instalar, e cria backup antes da instalação.
 
 A certificação com banco legado real é independente do CI comum. Não confundir build aprovado com homologação física Android/iOS, migração do banco de um cliente ou certificação final F7/F8. Veja [desenvolvimento e release](docs/DEVELOPMENT.md) e [atualização](docs/AUTO_UPDATE.md).
 

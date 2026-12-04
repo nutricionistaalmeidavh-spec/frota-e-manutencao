@@ -1,5 +1,19 @@
 name: Tracking runtime Windows
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/*tracking*'
+      - 'runtime/traccar-client.mjs'
+      - 'src/tracking.js'
+      - 'tooling/qa-tracking-real.mjs'
+      - 'tooling/tracking-demo.mjs'
+      - 'tests/tracking-demo.test.js'
+      - 'src/dashboard.js'
+      - 'web/tracking.jsx'
+      - '.github/workflows/tracking-runtime.yml'
+      - 'package*.json'
+      - '.github/workflows/entrega-frota-standalone.yml'
   pull_request:
     branches: [main]
     paths:

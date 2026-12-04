@@ -1,9 +1,5 @@
 name: Validar, empacotar e publicar Frota
 on:
-  push:
-    branches:
-      - main
-      - feat/frota-updater-main-20261014
   workflow_dispatch:
 
 permissions:
@@ -15,12 +11,15 @@ concurrency:
 
 jobs:
   tracking-linux:
+    if: github.ref == 'refs/heads/main'
     name: Gate GPS integration
     uses: ./.github/workflows/tracking-linux.yml
   tracking-windows:
+    if: github.ref == 'refs/heads/main'
     name: Gate Windows runtime
     uses: ./.github/workflows/tracking-runtime.yml
   standalone-windows:
+    if: github.ref == 'refs/heads/main'
     needs: [tracking-linux, tracking-windows]
     runs-on: windows-latest
     timeout-minutes: 90
@@ -118,7 +117,7 @@ jobs:
           retention-days: 30
           if-no-files-found: error
       - name: Impedir publicacao de tags previamente existentes
-        if: github.ref == 'refs/heads/main' && steps.version.outputs.already_released != 'true'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && steps.version.outputs.already_released != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
@@ -128,7 +127,7 @@ jobs:
           $existing = @($releasesJson | ConvertFrom-Json | Where-Object { $_.tagName -eq $env:RELEASE_TAG })
           if ($existing.Count -gt 0) { throw "Release $env:RELEASE_TAG ja existe. Nao sobrescrever." }
       - name: Criar GitHub Release em rascunho
-        if: github.ref == 'refs/heads/main' && steps.version.outputs.already_released != 'true'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && steps.version.outputs.already_released != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
@@ -137,7 +136,7 @@ jobs:
           gh release create $env:RELEASE_TAG @assets --title "ArtiSys Frota $env:RELEASE_VERSION" --target $env:GITHUB_SHA --notes "Build Windows aprovado por testes e QA, com atualizacao estilo ArtiSys PDV." --draft
           if ($LASTEXITCODE -ne 0) { throw 'Falha ao criar release draft' }
       - name: Sincronizar instalador com Google Drive
-        if: github.ref == 'refs/heads/main' && steps.version.outputs.already_released != 'true'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && steps.version.outputs.already_released != 'true'
         shell: pwsh
         env:
           FROTA_GDRIVE_RCLONE_CONFIG: ${{ secrets.FROTA_GDRIVE_RCLONE_CONFIG }}
@@ -165,7 +164,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Hash/arquivo nao confere no Drive' }
           Write-Host "Drive sincronizado: $($installer.Name)"
       - name: Publicar GitHub Release para o updater
-        if: github.ref == 'refs/heads/main' && steps.version.outputs.already_released != 'true'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && steps.version.outputs.already_released != 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

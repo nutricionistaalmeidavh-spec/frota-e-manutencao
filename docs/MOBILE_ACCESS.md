@@ -24,4 +24,4 @@
 - Não encaminhe a porta 8787 para a internet, não exponha publicamente e não utilize Wi-Fi público.
 - No Windows o banco segue em \`app.getPath('userData')/data\`, com backup/recovery e preservação nas atualizações.
 - HTTPS é gerado localmente com certificado próprio por instalação (open source: \`selfsigned\`); dispositivos precisam confiar nesse certificado para não receber alertas. Confira a impressão digital na tela Windows, nunca apenas a URL.
-- Atualizações do EXE são geradas por GitHub Actions e GitHub Releases; o Drive só sincroniza automaticamente se o secret opcional de rclone estiver configurado.
+- Atualizações do EXE são publicadas somente por acionamento manual do workflow de release no GitHub Actions; o Drive só sincroniza automaticamente se o secret opcional de rclone estiver configurado.

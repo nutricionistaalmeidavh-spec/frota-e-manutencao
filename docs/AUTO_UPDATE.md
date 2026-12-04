@@ -7,7 +7,7 @@ O aplicativo verifica novidades ao iniciar e a cada 6 horas. Se houver versão n
 
 ## Publicação
 
-Um push em `main` dispara o workflow **Validar e empacotar Frota independente**:
+A publicação é manual: abra [Actions → Validar, empacotar e publicar Frota](https://github.com/nutricionistaalmeidavh-spec/frota-e-manutencao/actions/workflows/entrega-frota-standalone.yml), clique em **Run workflow** e selecione `main`. Push e merge não publicam releases. O CI continua automático e não publica. O workflow manual:
 1. Resolve versão estável automaticamente: no mínimo `package.json`, um patch acima da última GitHub Release.
 2. Executa testes e QA visual com Chromium.
 3. Compila NSIS, verifica EXE, `latest.yml`, `*.blockmap` e SHA256.
