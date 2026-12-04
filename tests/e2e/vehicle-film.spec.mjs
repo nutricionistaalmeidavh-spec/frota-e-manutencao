@@ -1,5 +1,11 @@
 import {test,expect} from '@playwright/test';
-import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,mkdtemp,rm,access} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {createStandaloneHost} from '../../runtime/host.mjs';
+import {createTraccarClient} from '../../runtime/traccar-client.mjs';
+import {sendDemoPosition,demoFrame} from '../../tooling/tracking-demo.mjs';
 test.use({viewport:{width:1440,height:900},video:'off',actionTimeout:8000,navigationTimeout:15000});
 const vehicles=[
  {id:'MUNCK-01',plate:'RTA4C21',make:'Scania',model:'G Nextgen',year:'2021',km:'86420',hours:'2840',value:'468000',file:'https://upload.wikimedia.org/wikipedia/commons/0/0a/Scania_G_Nextgen_crane_truck_in_Sweden.jpg',credit:'DKjellby (CC0 1.0)',source:'https://commons.wikimedia.org/wiki/File:Scania_G_Nextgen_crane_truck_in_Sweden.jpg'},
@@ -8,11 +14,59 @@ const vehicles=[
 ];
 const statePath='qa-artifacts/vehicle-film/state.json';
 test.describe.configure({mode:'serial'});
+let host,dir,api,gpsTimer,gpsError,auth,links=[],tick=0;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function until(fn,label){for(let i=0;i<45;i++){try{const value=await fn();if(value)return value;}catch{}await wait(1000);}throw Error('Timeout: '+label);}
+async function attachBackend(context){
+ await context.exposeBinding('filmRpc',(_source,method,params)=>host.backend[method](params));
+ await context.addInitScript(()=>{globalThis.artisys=Object.fromEntries(['describe','authState','bootstrap','login','validate','logout','load','action'].map(m=>[m,p=>globalThis.filmRpc(m,p)]));});
+}
+test.beforeAll(async()=>{
+ if(process.env.FROTA_FILM!=='1')return;
+ test.setTimeout(120000);
+ const base='http://127.0.0.1:8082/api';
+ await until(async()=>(await fetch(base+'/server',{signal:AbortSignal.timeout(3000)})).ok,'Traccar local');
+ const email='film-'+randomUUID()+'@example.invalid',password=randomUUID()+randomUUID();
+ const user=await fetch(base+'/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'Gravação isolada',email,password})});
+ expect(user.ok).toBeTruthy();
+ const session=await fetch(base+'/session',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({email,password})});
+ expect(session.ok).toBeTruthy();
+ const cookie=session.headers.getSetCookie().map(x=>x.split(';')[0]).join('; ');
+ const tokenResponse=await fetch(base+'/session/token',{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({expiration:new Date(Date.now()+86400000).toISOString()})});
+ expect(tokenResponse.ok).toBeTruthy();
+ const token=await tokenResponse.text();
+ api=createTraccarClient({getConfig:async()=>({token,apiUrl:base,publicUrl:'https://gps.example.invalid'})});
+ expect((await api.status()).online).toBeTruthy();expect(await api.devices()).toHaveLength(0);
+ dir=await mkdtemp(join(tmpdir(),'frota-film-'));
+ host=await createStandaloneHost({dataDir:dir,trackingApi:api});
+ await host.backend.bootstrap({username:'gestor',password:'frota-qa-film-2026'});
+ const login=await host.backend.login({username:'gestor',password:'frota-qa-film-2026'});
+ auth={sessionId:login.session.id,token:login.token};
+ console.log('[GPS] servidor real conectado');
+});
+test.afterAll(async()=>{clearInterval(gpsTimer);await host?.close();if(dir)await rm(dir,{recursive:true,force:true});});
+async function startGPS(){
+ const call=(action,input)=>host.backend.action({screenId:'tracking',action,input,auth});
+ for(const v of vehicles)links.push(await call('link',{assetId:v.id}));
+ const send=async(n,now)=>{const frame=demoFrame(n,now);for(let i=0;i<links.length;i++){const p=frame[i];if(p)await sendDemoPosition(links[i].identifier,p);}};
+ const now=Date.now();
+ for(let n=0;n<12;n++)await send(n,now-(12-n)*2000);
+ await until(async()=>{const d=await host.backend.load({screenId:'tracking',auth});return d.rows.length===3&&d.rows.every(r=>r.payload.position)&&d.rows.filter(r=>r.payload.state==='moving').length===2&&d.rows.filter(r=>r.payload.state==='stopped').length===1;},'três dispositivos com GPS real');
+ const historic=await call('history',{assetId:vehicles[0].id,from:new Date(now-60000).toISOString(),to:new Date(now+1000).toISOString()});
+ expect(historic.points.length).toBeGreaterThan(3);
+ console.log('[GPS] três dispositivos, histórico persistido:',historic.points.length);
+ const point=demoFrame(15)[0];
+ await call('geofence',{assetId:vehicles[0].id,name:'Obra Vale Verde',latitude:point.latitude,longitude:point.longitude,radius:70});
+ tick=12;let inflight=false;
+ gpsTimer=setInterval(async()=>{if(inflight)return;inflight=true;try{await send(tick++,Date.now());}catch(e){gpsError=e;console.error('[GPS]',e.message);}finally{inflight=false;}},2200);
+}
+
 test('preparar banco da frota',async({page})=>{
  test.skip(process.env.FROTA_FILM!=='1','Gravação comercial opcional, sem rede no produto');
- test.setTimeout(180000);
+ test.setTimeout(240000);
  await mkdir('qa-artifacts/vehicle-film',{recursive:true});
  const pause=ms=>page.waitForTimeout(ms);
+ await attachBackend(page.context());
  await page.goto('/');
  await page.getByTestId('username').fill('gestor');
  await page.getByTestId('password').fill('frota-qa-film-2026');
@@ -112,13 +166,14 @@ test('preparar banco da frota',async({page})=>{
   await d.getByTestId('field-sku').fill(sku);await d.getByTestId('field-quantity').fill(quantity);
   await d.getByRole('button',{name:/Confirmar/}).click();await expect(d).toHaveCount(0);
  }
- await page.context().storageState({path:statePath,indexedDB:true});
+ await startGPS();
  console.log('[preparar] banco persistido');
 });
 test('gravar sistema completo e emitir relatórios',async({browser},info)=>{
  test.skip(process.env.FROTA_FILM!=='1','Gravação comercial opcional');
  test.setTimeout(180000);
- const ctx=await browser.newContext({baseURL:'http://127.0.0.1:4173',viewport:{width:1440,height:900},storageState:statePath,recordVideo:{dir:info.outputDir,size:{width:1440,height:900}}});
+ const ctx=await browser.newContext({baseURL:'http://127.0.0.1:4173',viewport:{width:1440,height:900},recordVideo:{dir:info.outputDir,size:{width:1440,height:900}}});
+ await attachBackend(ctx);
  const page=await ctx.newPage();page.setDefaultTimeout(8000);page.setDefaultNavigationTimeout(15000);
  const pause=ms=>page.waitForTimeout(ms);
  const video=page.video();
@@ -139,7 +194,24 @@ test('gravar sistema completo e emitir relatórios',async({browser},info)=>{
  }
  await save(ficha.getByRole('button',{name:'PDF executivo',exact:true}),'Ficha-MUNCK-01.pdf');
  await save(ficha.getByRole('button',{name:'Excel analítico',exact:true}),'Ficha-MUNCK-01.xlsx');
- for(const id of ['schedule','readings','equipment','preventive-plans','work-orders','checklists','inventory','fuelings','documents','customers','service-orders','receivables','finance','payables','analytics','tracking'])await go(id);
+ for(const id of ['schedule','readings','equipment','preventive-plans','work-orders','checklists','inventory','fuelings','documents','customers','service-orders','receivables','finance','payables','analytics'])await go(id);
+ await go('tracking',1800);
+ await expect(page.getByText('Servidor conectado',{exact:true})).toBeVisible();
+ for(const v of vehicles)await expect(page.getByRole('button',{name:v.plate,exact:true})).toBeVisible();
+ await expect(page.getByRole('cell',{name:'Em movimento',exact:true}).first()).toBeVisible();
+ await expect(page.getByRole('cell',{name:'Parado',exact:true})).toBeVisible();
+ const mapPath='qa-artifacts/film-map/ribeirao-preto.pmtiles';
+ try{await access(mapPath);await page.getByText('Mapa offline (.pmtiles)',{exact:true}).click();await page.getByLabel('Selecionar mapa local').setInputFiles(mapPath);await pause(2500);}catch(e){console.warn('[GPS] mapa base local indisponível:',e.message);}
+ await page.getByText('Localização da frota',{exact:true}).scrollIntoViewIfNeeded();await pause(8500);
+ await page.getByRole('button',{name:vehicles[0].plate,exact:true}).click();
+ const local=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
+ await page.getByLabel('Até',{exact:true}).fill(local(new Date(Date.now()+120000)));
+ await page.getByRole('button',{name:'Consultar trajeto',exact:true}).click();
+ await expect(page.getByText(/\\d+ posições ·/)).toBeVisible();
+ await page.getByRole('button',{name:'Reproduzir',exact:true}).click();await pause(4000);
+ await page.getByText('Localização da frota',{exact:true}).scrollIntoViewIfNeeded();await pause(5000);
+ if(gpsError)throw gpsError;
+ console.log('[GPS] navegação, mapa e histórico validados');
  await go('reports');
  const reports=page.getByRole('region',{name:'Central de relatórios'});
  const catalog=reports.getByLabel('Tipo de relatório');
