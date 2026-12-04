@@ -33,7 +33,7 @@ const brl=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).fo
 const numeric=v=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:2}).format(Number(v??0));
 const screenHelp={
  'equipment-plans':'Planeje e registre manutenções pelo horímetro ou calendário do equipamento.' ,
- 'fleet-import':'Cole um CSV de veículos exportado da planilha, confira as linhas e importe sem sobrescrever cadastros.',
+ 'fleet-import':'Importe veículos, abastecimentos e manutenção via XLSX ou CSV, sem sobrescrever cadastros.',
  customers:'Cadastro dos clientes atendidos.',
  equipment:'Controle dos equipamentos hidráulicos vinculados à frota.',
  'service-orders':'Organize serviços externos, operadores, horários e custos.',
@@ -64,9 +64,9 @@ const columns={
  equipment:[['id','Código'],['assetId','Veículo'],['name','Equipamento'],['serialNumber','Série'],['hourmeter','Horas'],['inspectionDue','Próxima inspeção']],
  'service-orders':[['id','OS'],['customerId','Cliente'],['assetId','Veículo'],['description','Serviço'],['scheduledAt','Início previsto'],['status','Situação'],['priceMinor','Valor']],
  receivables:[['id','OS'],['customerId','Cliente'],['amountMinor','Valor'],['settledMinor','Recebido'],['balanceMinor','Saldo'],['marginMinor','Margem direta'],['dueDate','Vencimento']],
- fleet:[['assetId','Código'],['plate','Placa'],['odometer','KM'],['hourmeter','Horas']],
+ fleet:[['assetId','Código'],['plate','Placa'],['manufacturer','Fabricante'],['model','Modelo'],['year','Ano'],['odometer','KM'],['hourmeter','Horas']],
  readings:[['assetId','Código'],['plate','Placa'],['odometer','KM'],['hourmeter','Horas'],['lastReadingAt','Última leitura']],
- fuelings:[['id','Abastecimento'],['assetId','Veículo'],['liters','Litros'],['unitPriceMinor','R$/L'],['totalMinor','Total'],['odometer','KM'],['occurredAt','Data']],
+ fuelings:[['id','Abastecimento'],['assetId','Veículo'],['driverPartyId','Motorista'],['fuelType','Combustível'],['liters','Litros'],['unitPriceMinor','R$/L'],['totalMinor','Total'],['odometer','KM'],['occurredAt','Data']],
  tires:[['id','Pneu'],['serialNumber','Série'],['assetId','Veículo'],['position','Posição'],['status','Situação']],
  documents:[['id','Documento'],['assetId','Veículo'],['type','Tipo'],['number','Número'],['expiresAt','Validade']],
  suppliers:[['partyId','Fornecedor'],['name','Nome'],['categories','Categorias']],
@@ -86,6 +86,7 @@ const columns={
 const columnValue=(row,key)=>key.split('.').reduce((o,k)=>o?.[k],key.startsWith('due.')?row:unwrap(row));
 function formatValue(value,key){
  if(['scheduledAt','scheduledEnd'].includes(key)&&value)return new Date(value).toLocaleString('pt-BR');
+ if(key==='fuelType')return ({diesel:'Diesel','diesel-s10':'Diesel S10',gasoline:'Gasolina',ethanol:'Etanol',other:'Outro'})[value]??'—';
  if(key==='direction')return value==='income'?'Receita':'Despesa';
  if(key==='next'&&typeof value==='string')return shortDate(value);
  if(key==='inspectionDue')return shortDate(value);
