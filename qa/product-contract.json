@@ -36,6 +36,10 @@
     "schedule",
     "inventory",
     "checklists",
+    "customers",
+    "equipment",
+    "service-orders",
+    "receivables",
     "finance",
     "reports",
     "settings"
@@ -113,6 +117,22 @@
     ],
     "suppliers": [
       "save"
+    ],
+    "customers": [
+      "save"
+    ],
+    "equipment": [
+      "save"
+    ],
+    "service-orders": [
+      "create",
+      "authorize",
+      "start",
+      "complete",
+      "cancel"
+    ],
+    "receivables": [
+      "settle"
     ]
   }
 }
