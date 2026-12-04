@@ -9,6 +9,7 @@ const version=(r,v)=>{if(v!=null&&Number(v)!==(r?.version??0))throw Error('Regis
 const optional=x=>typeof x==='string'?x.trim():'';
 export function createCommercialServices({persistence,fleet}){
  const customers=createEntityRepository(persistence,{collection:'commercial.customers'});
+ const people=createEntityRepository(persistence,{collection:'commercial.people'});
  const equipment=createEntityRepository(persistence,{collection:'fleet.equipment'});
  const plans=createEntityRepository(persistence,{collection:'fleet.equipment-plans'});
  const jobs=createEntityRepository(persistence,{collection:'commercial.service-orders'});
@@ -55,6 +56,10 @@ export function createCommercialServices({persistence,fleet}){
   return result;
  }
  const screens={
+  'service-team':{kind:'table-form',load:async()=>({rows:await people.list()}),actions:{save:i=>save(people,i,p=>{
+   const role=p.role??'operator';if(!['operator','helper','both'].includes(role))throw Error('Função inválida.');
+   return {id:p.id,name:str(p.name,'nome'),role,phone:optional(p.phone),qualification:optional(p.qualification),qualificationExpiresAt:p.qualificationExpiresAt?iso(p.qualificationExpiresAt,'validade'):null,active:p.active!==false&&p.active!=='no'};
+  })}},
   'equipment-plans':{kind:'table-form',load:async()=>({rows:await Promise.all((await plans.list()).map(equipmentPlanRow))}),actions:{
    save:i=>serial(async()=>{
     const id=str(i.id,'código'),old=await plans.get(id);version(old,i.expectedVersion);
@@ -77,7 +82,13 @@ export function createCommercialServices({persistence,fleet}){
    const prev=await equipment.get(p.id),hourmeter=num(p.hourmeter??0,'horímetro');
    if(prev&&hourmeter<prev.payload.hourmeter)throw Error('Horímetro não pode diminuir.');
    if(prev&&prev.payload.assetId!==p.assetId)throw Error('Não altere o veículo de um equipamento existente.');
-   return {id:p.id,assetId:p.assetId,name:str(p.name,'equipamento'),serialNumber:str(p.serialNumber,'série'),manufacturer:optional(p.manufacturer),model:optional(p.model),capacityKg:num(p.capacityKg??0,'capacidade'),reachM:num(p.reachM??0,'alcance'),hourmeter,inspectionDue:p.inspectionDue?iso(p.inspectionDue,'inspeção'):null,notes:optional(p.notes)};
+   return {id:p.id,assetId:p.assetId,name:str(p.name,'equipamento'),serialNumber:str(p.serialNumber,'série'),manufacturer:optional(p.manufacturer),model:optional(p.model),capacityKg:num(p.capacityKg??0,'capacidade'),reachM:num(p.reachM??0,'alcance'),hourmeter,inspectionDue:p.inspectionDue?iso(p.inspectionDue,'inspeção'):null,notes:optional(p.notes),inspectionStatus:prev?.payload.inspectionStatus??null,inspections:prev?.payload.inspections??[]};
+  }),inspect:i=>serial(async()=>{
+   const r=must(await equipment.get(str(i.id,'equipamento')),'Equipamento');version(r,i.expectedVersion);const p=r.payload;
+   if(!['ok','attention','blocked'].includes(i.result))throw Error('Resultado inválido.');
+   const when=iso(i.performedAt,'data da inspeção'),next=iso(i.inspectionDue,'próxima inspeção');if(next<=when)throw Error('Próxima inspeção deve ser posterior à execução.');
+   const inspection={id:crypto.randomUUID(),result:i.result,performedAt:when,inspector:str(i.inspector,'responsável'),notes:str(i.notes,'observações')};
+   return equipment.save({...p,inspectionDue:next,inspectionStatus:i.result,inspections:[...(p.inspections??[]),inspection]},{expectedVersion:r.version});
   })}},
   'service-orders':{kind:'table-form',load:async()=>({rows:await jobs.list()}),actions:{
    create:i=>serial(async()=>{
@@ -85,10 +96,15 @@ export function createCommercialServices({persistence,fleet}){
     await must(await customers.get(customerId),'Cliente');await must(await fleet.vehicles.get(assetId),'Veículo');
     const equipmentId=optional(i.equipmentId);
     if(equipmentId&&must(await equipment.get(equipmentId),'Equipamento').payload.assetId!==assetId)throw Error('Equipamento não pertence ao veículo.');
+    const operatorId=optional(i.operatorId),helperIds=Array.isArray(i.helperIds)?i.helperIds:optional(i.helperIds).split(',').map(x=>x.trim()).filter(Boolean);
+    const operatorRecord=operatorId?must(await people.get(operatorId),'Operador').payload:null;
+    if(operatorRecord&&(!operatorRecord.active||!['operator','both'].includes(operatorRecord.role)))throw Error('Operador inativo ou função incompatível.');
+    if(new Set(helperIds).size!==helperIds.length||(operatorId&&helperIds.includes(operatorId)))throw Error('Equipe duplicada.');
+    const helpers=[];for(const hid of helperIds){const h=must(await people.get(hid),'Ajudante').payload;if(!h.active||!['helper','both'].includes(h.role))throw Error('Ajudante inativo ou função incompatível.');helpers.push(h.name)}
     const scheduledAt=iso(i.scheduledAt,'agendamento'),scheduledEnd=i.scheduledEnd?iso(i.scheduledEnd,'fim'):null;
     if(scheduledEnd&&scheduledEnd<=scheduledAt)throw Error('Fim deve ser posterior ao início.');
     const quote=billing(i);
-    return jobs.save({id,customerId,assetId,equipmentId,description:str(i.description,'serviço'),address:str(i.address,'endereço'),operator:str(i.operator,'operador'),helpers:optional(i.helpers),scheduledAt,scheduledEnd,...quote,status:'draft',createdAt:new Date().toISOString(),settlements:[]},{expectedVersion:0});
+    return jobs.save({id,customerId,assetId,equipmentId,description:str(i.description,'serviço'),address:str(i.address,'endereço'),operator:operatorRecord?.name??str(i.operator,'operador'),operatorId,helperIds,helpers:helpers.length?helpers.join(', '):optional(i.helpers),scheduledAt,scheduledEnd,...quote,status:'draft',createdAt:new Date().toISOString(),settlements:[]},{expectedVersion:0});
    }),
    attach:i=>serial(()=>mutate(i,p=>{
     status(p,'in-progress');
@@ -108,12 +124,15 @@ export function createCommercialServices({persistence,fleet}){
     status(p,'draft');
     const active=(await jobs.list()).map(r=>r.payload).filter(x=>x.id!==p.id&&['authorized','in-progress'].includes(x.status));
     const end=x=>x.scheduledEnd??new Date(Date.parse(x.scheduledAt)+86400000).toISOString();
-    if(active.some(x=>(x.assetId===p.assetId||x.operator.toLowerCase()===p.operator.toLowerCase())&&x.scheduledAt<end(p)&&p.scheduledAt<end(x)))throw Error('Veículo ou operador reservado no intervalo.');
+    const team=x=>new Set([x.operatorId||'name:'+x.operator.toLowerCase(),...(x.helperIds??[])]);
+    if(active.some(x=>(x.assetId===p.assetId||[...team(x)].some(id=>team(p).has(id)))&&x.scheduledAt<end(p)&&p.scheduledAt<end(x)))throw Error('Veículo ou operador reservado no intervalo.');
     return {...p,status:'authorized',authorizedAt:new Date().toISOString()};
    })),
    start:i=>serial(()=>mutate(i,async p=>{
     status(p,'authorized');await must(await fleet.vehicles.get(p.assetId),'Veículo');
-    if((await jobs.list()).some(r=>r.payload.id!==p.id&&r.payload.status==='in-progress'&&(r.payload.assetId===p.assetId||r.payload.operator.toLowerCase()===p.operator.toLowerCase())))throw Error('Veículo ou operador em atendimento.');
+    if(p.equipmentId){const e=must(await equipment.get(p.equipmentId),'Equipamento').payload;if(e.inspectionStatus==='blocked')throw Error('Equipamento bloqueado pela inspeção.');}
+    for(const id of [p.operatorId,...(p.helperIds??[])].filter(Boolean)){const person=must(await people.get(id),'Integrante da equipe').payload;if(!person.active)throw Error('Integrante da equipe inativo.');}
+    if((await jobs.list()).some(r=>r.payload.id!==p.id&&r.payload.status==='in-progress'&&(r.payload.assetId===p.assetId||(r.payload.operatorId&&r.payload.operatorId===p.operatorId)||r.payload.operator.toLowerCase()===p.operator.toLowerCase()||[r.payload.operatorId,...(r.payload.helperIds??[])].filter(Boolean).some(id=>[p.operatorId,...(p.helperIds??[])].includes(id)))))throw Error('Veículo ou operador em atendimento.');
     return {...p,status:'in-progress',startedAt:new Date().toISOString()};
    })),
    complete:i=>serial(()=>mutate(i,p=>{
