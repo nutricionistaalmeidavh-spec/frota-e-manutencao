@@ -6,7 +6,7 @@ export const ACTION_LABELS = Object.freeze({
   receive:'Entrada de estoque',consume:'Saída de estoque',reserve:'Reservar peças',
   release:'Liberar reserva',addExpense:'Registrar despesa',csv:'Exportar CSV',
   issue:'Registrar emissão',backup:'Criar cópia local',restore:'Restaurar cópia',
-  revise:'Revisar orçamento',perform:'Registrar manutenção',settle:'Registrar recebimento',dispatch:'Iniciar viagem',event:'Atualizar andamento',incident:'Registrar ocorrência',tripExpense:'Despesa da viagem',install:'Instalar pneu',removeTire:'Retirar pneu'
+  inspect:'Registrar inspeção',revise:'Revisar orçamento',perform:'Registrar manutenção',settle:'Registrar recebimento',dispatch:'Iniciar viagem',event:'Atualizar andamento',incident:'Registrar ocorrência',tripExpense:'Despesa da viagem',install:'Instalar pneu',removeTire:'Retirar pneu'
 });
 export const REPORT_TYPES = [
   {value:'commercial-margin',label:'Margem por serviço comercial'},
@@ -32,9 +32,11 @@ export function getActionFields(screen,action,{selected=null,vehicles=[],drivers
  if(screen==='service-orders'&&action==='revise')return billFields;
  if(screen==='equipment-plans'&&action==='save')return [f('id','Código','text',{required:true,readOnly:!!selected}),f('equipmentId','Código do equipamento','text',{required:true,readOnly:!!selected}),f('name','Descrição da preventiva','text',{required:true}),choice('metric','Critério',[{value:'hourmeter',label:'Horímetro'},{value:'calendar-days',label:'Dias corridos'}],{required:true}),num('interval','Intervalo',{required:true,min:0.01})];
  if(screen==='equipment-plans'&&action==='perform')return [f('notes','Serviço executado','textarea',{required:true}),money('costMinor','Custo (R$)',{required:true})];
+ if(screen==='service-team'&&action==='save')return [f('id','Código','text',{required:true,readOnly:!!selected}),f('name','Nome','text',{required:true}),choice('role','Função',[{value:'operator',label:'Operador'},{value:'helper',label:'Ajudante'},{value:'both',label:'Ambas'}],{required:true}),f('phone','Telefone'),f('qualification','Qualificação'),f('qualificationExpiresAt','Validade da qualificação','date'),choice('active','Ativo',[{value:'yes',label:'Sim'},{value:'no',label:'Não'}])];
+ if(screen==='equipment'&&action==='inspect')return [choice('result','Resultado',[{value:'ok',label:'Aprovado'},{value:'attention',label:'Atenção'},{value:'blocked',label:'Bloqueado'}],{required:true}),f('performedAt','Data da inspeção','date',{required:true}),f('inspectionDue','Próxima inspeção','date',{required:true}),f('inspector','Responsável','text',{required:true}),f('notes','Observações','textarea',{required:true})];
  if(screen==='customers'&&action==='save')return [f('id','Código','text',{required:true,readOnly:!!selected}),f('name','Nome ou razão social','text',{required:true}),f('taxId','CPF/CNPJ'),f('phone','Telefone'),f('email','E-mail'),f('address','Endereço')];
  if(screen==='equipment'&&action==='save')return [f('id','Código','text',{required:true,readOnly:!!selected}),vehicle,f('name','Nome','text',{required:true}),f('serialNumber','Número de série','text',{required:true}),f('manufacturer','Fabricante'),f('model','Modelo'),num('capacityKg','Capacidade (kg)'),num('reachM','Alcance (m)'),num('hourmeter','Horímetro (h)'),f('inspectionDue','Próxima inspeção','date'),f('notes','Observações','textarea')];
- if(screen==='service-orders'&&action==='create')return [f('customerId','Código do cliente','text',{required:true}),vehicle,f('equipmentId','Código do equipamento (opcional)'),f('description','Serviço','textarea',{required:true}),f('address','Endereço da execução','text',{required:true}),f('operator','Operador','text',{required:true}),f('helpers','Ajudantes'),f('scheduledAt','Início previsto','datetime-local',{required:true}),f('scheduledEnd','Fim previsto','datetime-local',{required:true}),...billFields];
+ if(screen==='service-orders'&&action==='create')return [f('customerId','Código do cliente','text',{required:true}),vehicle,f('equipmentId','Código do equipamento (opcional)'),f('description','Serviço','textarea',{required:true}),f('address','Endereço da execução','text',{required:true}),f('operatorId','Código do operador cadastrado (opcional)'),f('operator','Nome do operador (se não cadastrado)'),f('helperIds','Códigos dos ajudantes (separados por vírgula)'),f('helpers','Nomes dos ajudantes não cadastrados'),f('scheduledAt','Início previsto','datetime-local',{required:true}),f('scheduledEnd','Fim previsto','datetime-local',{required:true}),...billFields];
  if(screen==='service-orders'&&action==='complete')return [num('workedHours','Horas trabalhadas',{required:true,min:0.01}),...(['day','km'].includes(selected?.payload?.billingMode)?[num('actualUnits','Quantidade faturável (diárias ou km)',{required:true,min:0.01})]:[]),money('actualCostMinor','Custo direto (R$)',{required:true}),f('dueDate','Vencimento','date',{required:true}),f('executionNotes','Relato de execução','textarea'),f('proofRef','Referência do comprovante')];
  if(screen==='service-orders'&&action==='cancel')return [f('reason','Motivo','textarea',{required:true})];
  if(screen==='receivables'&&action==='settle')return [money('amountMinor','Valor recebido (R$)',{required:true,min:0.01})];
@@ -171,6 +173,7 @@ export function defaultDraft(fields,selected=null){
  const draft={};
  for(const field of fields){
   let value=getPath(selected?.payload??selected??{},field.key);
+  if(field.key==='active'&&typeof value==='boolean')value=value?'yes':'no';
   if(field.type==='money'&&value!=null)value=Number(value)/100;
   if(field.type==='date'&&value)value=String(value).slice(0,10);
   if(field.type==='datetime-local'&&value){const d=new Date(value);if(Number.isFinite(d.getTime()))value=new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);}
@@ -203,8 +206,8 @@ export function buildActionInput(screen,action,fields,draft,{selected=null,uuid=
  const existing=selected?.payload??selected??null;
  if(screen==='service-orders')payload.id=action==='create'?uuid():existing?.id;
  if(screen==='receivables')payload.id=existing?.id;
- if(screen==='equipment-plans'&&action==='perform')payload.id=existing?.id;
- if(selected?.version!=null&&['customers','equipment','equipment-plans','service-orders','receivables'].includes(screen)&&action!=='create')payload.expectedVersion=selected.version;
+ if(screen==='equipment-plans'&&action==='perform'||screen==='equipment'&&action==='inspect')payload.id=existing?.id;
+ if(selected?.version!=null&&['customers','service-team','equipment','equipment-plans','service-orders','receivables'].includes(screen)&&action!=='create')payload.expectedVersion=selected.version;
  if(action==='save'&&existing&&['fleet','preventive-plans','checklists','drivers','freight-routes','freight-contracts','tires','documents','suppliers'].includes(screen)){
   if(screen==='fleet')payload.assetId=existing.assetId;
   else if(screen==='drivers')payload.partyId=existing.partyId;
@@ -234,7 +237,8 @@ export function buildActionInput(screen,action,fields,draft,{selected=null,uuid=
 export function allowedActions(screen,selected=null,{backups=[]}={}){
  const p=selected?.payload??selected;
  if(screen==='equipment-plans')return p?['save','perform']:['save'];
- if(['customers','equipment'].includes(screen))return ['save'];
+ if(screen==='equipment')return p?['save','inspect']:['save'];
+ if(['customers','service-team'].includes(screen))return ['save'];
  if(screen==='receivables')return p&&p.balanceMinor>0?['settle']:[];
  if(screen==='service-orders')return !p?['create']:['create',...(p.status==='draft'?['revise','authorize','cancel']:p.status==='authorized'?['start','cancel']:p.status==='in-progress'?['complete','cancel']:[])];
  if(screen==='fleet')return p?['save','remove']:['save'];
