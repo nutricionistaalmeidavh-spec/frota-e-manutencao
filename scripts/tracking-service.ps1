@@ -1,0 +1,155 @@
+param([ValidateSet('install','start','stop','tunnel','tunnel-stop','backup','restore')][string]$Action='install')
+$ErrorActionPreference='Stop'
+$principal=[Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {throw 'Execute como administrador.'}
+$bin=Join-Path $env:ProgramFiles 'ArtiSys Tracking'
+$data=Join-Path $env:ProgramData 'ArtiSys Tracking'
+$pgData=Join-Path $data 'postgres'
+$pgService='ArtiSysTrackingPostgres'
+$service='ArtiSysTracking'
+$tunnelService='ArtiSysTrackingTunnel'
+function Run($exe,[string[]]$arguments) {
+ & $exe @arguments
+ if ($LASTEXITCODE -ne 0) {throw "Falha em $([IO.Path]::GetFileName($exe)): $LASTEXITCODE"}
+}
+function RandomSecret { $b=New-Object byte[] 32; $rng=[Security.Cryptography.RandomNumberGenerator]::Create(); try{$rng.GetBytes($b)}finally{$rng.Dispose()}; return ([BitConverter]::ToString($b)).Replace('-','').ToLowerInvariant() }
+function LockDir($path) {
+ New-Item -ItemType Directory -Force $path | Out-Null
+ & icacls.exe $path /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' '*S-1-5-19:(OI)(CI)M' | Out-Null
+ if($LASTEXITCODE -ne 0){throw 'Falha ao proteger diretorio de telemetria.'}
+}
+function ExpandOnce($zip,$dest,$required) {
+ if (Test-Path (Join-Path $dest $required)) {return}
+ if(Test-Path $dest){throw "Instalacao incompleta em $dest. Verifique antes de repetir."}
+ $stage="$dest.stage"
+ if(Test-Path $stage){throw "Diretorio temporario existente: $stage"}
+ Expand-Archive (Join-Path $PSScriptRoot $zip) $stage -Force
+ $file=Get-ChildItem $stage -Recurse -File | Where-Object {$_.FullName.EndsWith("\$required",[StringComparison]::OrdinalIgnoreCase)} | Select-Object -First 1
+ if(!$file){throw "Arquivo esperado ausente em $zip : $required"}
+ $base=$file.FullName.Substring(0,$file.FullName.Length-$required.Length).TrimEnd('\')
+ Move-Item $base $dest
+ if(Test-Path $stage){Remove-Item $stage -Recurse -Force}
+}
+function XmlEscape($v) {return [Security.SecurityElement]::Escape([string]$v)}
+function ServiceXml($id,$exe,$arguments,$working) {
+ $ex=XmlEscape $exe;$ar=XmlEscape $arguments;$wd=XmlEscape $working;$logs=XmlEscape (Join-Path $data 'logs')
+ return "<service><id>$id</id><name>$id</name><executable>$ex</executable><arguments>$ar</arguments><workingdirectory>$wd</workingdirectory><startmode>Automatic</startmode><delayedAutoStart>true</delayedAutoStart><onfailure action='restart' delay='10 sec'/><logpath>$logs</logpath><log mode='roll'/><serviceaccount><username>NT AUTHORITY\LocalService</username></serviceaccount></service>"
+}
+function StopIfRunning($name) { $s=Get-Service $name -ErrorAction SilentlyContinue;if($s -and $s.Status -ne 'Stopped'){Stop-Service $name -Force -ErrorAction Stop;$s.WaitForStatus('Stopped',[TimeSpan]::FromSeconds(40))} }
+function StartIfStopped($name) { $s=Get-Service $name -ErrorAction Stop;if($s.Status -ne 'Running'){Start-Service $name;$s.WaitForStatus('Running',[TimeSpan]::FromSeconds(40))} }
+function StartTracking {StartIfStopped $pgService;StartIfStopped $service}
+if($Action -eq 'install'){
+ if((Get-Service $service -ErrorAction SilentlyContinue) -or (Get-Service $pgService -ErrorAction SilentlyContinue)){throw 'Servicos existentes. Use Iniciar. Nao substituimos dados nem configuracoes automaticamente.'}
+ foreach($f in @('traccar.zip','java.zip','winsw.exe','postgres.zip','cloudflared.exe','SHA256SUMS.txt')){if(!(Test-Path (Join-Path $PSScriptRoot $f))){throw "Pacote ausente: $f"}}
+ foreach($line in Get-Content (Join-Path $PSScriptRoot 'SHA256SUMS.txt')){
+  if($line -match '^([0-9A-Fa-f]{64})  ([A-Za-z0-9_.-]+)$'){
+   $expected=$Matches[1];$name=$Matches[2];if((Get-FileHash (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash -ne $expected){throw "Pacote alterado: $name"}
+  }else{throw 'Manifesto invalido.'}
+ }
+ if(Get-NetTCPConnection -State Listen -LocalPort 5055,8082,55432 -ErrorAction SilentlyContinue){throw 'Portas locais 5055, 8082 ou 55432 em uso. Nenhum servico existente sera alterado.'}
+ if(Test-Path $pgData){throw 'Banco de telemetria existente: nao sera sobrescrito.'}
+ New-Item -ItemType Directory -Force $bin | Out-Null
+ LockDir $data
+ New-Item -ItemType Directory -Force (Join-Path $data 'logs'),(Join-Path $data 'backups') | Out-Null
+ ExpandOnce 'traccar.zip' (Join-Path $bin 'traccar') 'tracker-server.jar'
+ ExpandOnce 'java.zip' (Join-Path $bin 'java') 'bin\java.exe'
+ ExpandOnce 'postgres.zip' (Join-Path $bin 'postgres') 'bin\postgres.exe'
+ Copy-Item (Join-Path $PSScriptRoot 'winsw.exe') (Join-Path $bin 'tracking.exe') -Force
+ Copy-Item (Join-Path $PSScriptRoot 'winsw.exe') (Join-Path $bin 'tunnel.exe') -Force
+ Copy-Item (Join-Path $PSScriptRoot 'cloudflared.exe') $bin -Force
+ $pgBin=Join-Path $bin 'postgres\bin'
+ $adminSecret=RandomSecret;$dbSecret=RandomSecret
+ $pw=Join-Path $data 'init-pw.txt'
+ [IO.File]::WriteAllText($pw,$adminSecret)
+ try{
+ Run (Join-Path $pgBin 'initdb.exe') @('-D',$pgData,'-U','artisys_pg_admin','--pwfile',$pw,'--auth-host=scram-sha-256','--auth-local=scram-sha-256','--encoding=UTF8','--locale=C')
+ }finally{Remove-Item $pw -Force -ErrorAction SilentlyContinue}
+ Add-Content (Join-Path $pgData 'postgresql.conf') @("listen_addresses = '127.0.0.1'","port = 55432","max_connections = 30","shared_buffers = '64MB'") -Encoding ASCII
+ Run (Join-Path $pgBin 'pg_ctl.exe') @('register','-N',$pgService,'-D',$pgData,'-S','auto','-U','NT AUTHORITY\LocalService')
+ StartIfStopped $pgService
+ $env:PGPASSWORD=$adminSecret
+ try{
+  "CREATE ROLE artisys_tracking LOGIN PASSWORD '$dbSecret';" | & (Join-Path $pgBin 'psql.exe') -h 127.0.0.1 -p 55432 -U artisys_pg_admin -d postgres -v ON_ERROR_STOP=1
+  if($LASTEXITCODE -ne 0){throw 'Falha ao criar role.'}
+  Run (Join-Path $pgBin 'createdb.exe') @('-h','127.0.0.1','-p','55432','-U','artisys_pg_admin','-O','artisys_tracking','artisys_tracking')
+ }finally{Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue}
+ [IO.File]::WriteAllText((Join-Path $data 'pg-admin.secret'),$adminSecret)
+ [IO.File]::WriteAllText((Join-Path $data 'pg-app.secret'),$dbSecret)
+ $config=Join-Path $data 'traccar.xml'
+ $logs=XmlEscape (Join-Path $data 'logs\tracker-server.log')
+ $xml=@"
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE properties SYSTEM "http://java.sun.com/dtd/properties.dtd">
+<properties>
+<entry key='config.default'>./conf/default.xml</entry>
+<entry key='database.driver'>org.postgresql.Driver</entry>
+<entry key='database.url'>jdbc:postgresql://127.0.0.1:55432/artisys_tracking</entry>
+<entry key='database.user'>artisys_tracking</entry>
+<entry key='database.password'>$dbSecret</entry>
+<entry key='database.registerUnknown'>false</entry>
+<entry key='database.maxPoolSize'>10</entry>
+<entry key='database.saveOriginal'>false</entry>
+<entry key='protocols.enable'>osmand</entry>
+<entry key='osmand.address'>127.0.0.1</entry>
+<entry key='osmand.port'>5055</entry>
+<entry key='web.address'>127.0.0.1</entry>
+<entry key='web.port'>8082</entry>
+<entry key='web.showUnknownDevices'>false</entry>
+<entry key='geocoder.enable'>false</entry>
+<entry key='geolocation.enable'>false</entry>
+<entry key='logger.level'>warning</entry>
+<entry key='logger.file'>$logs</entry>
+<entry key='filter.enable'>true</entry>
+<entry key='filter.duplicate'>true</entry>
+<entry key='filter.invalid'>true</entry>
+<entry key='report.periodLimit'>2678400</entry>
+<entry key='report.maxPositions'>10000</entry>
+</properties>
+"@
+ [IO.File]::WriteAllText($config,$xml,(New-Object Text.UTF8Encoding($false)))
+ $tr=Join-Path $bin 'traccar'
+ $java=Join-Path $bin 'java\bin\java.exe'
+ $jar=Join-Path $tr 'tracker-server.jar'
+ $args='-Xms64m -Xmx512m -jar "'+$jar+'" "'+$config+'"'
+ $serviceXml=ServiceXml $service $java $args $tr
+ $serviceXml=$serviceXml.Replace('</service>',"<depend>$pgService</depend></service>")
+ [IO.File]::WriteAllText((Join-Path $bin 'tracking.xml'),$serviceXml)
+ Run (Join-Path $bin 'tracking.exe') @('install')
+ StartTracking
+ Write-Host 'Servicos instalados. Abra http://127.0.0.1:8082, crie administrador, desative registro publico e gere token de API.'
+}
+elseif($Action -eq 'start'){StartTracking;$t=Get-Service $tunnelService -ErrorAction SilentlyContinue;if($t -and $t.StartType -ne 'Disabled'){StartIfStopped $tunnelService}}
+elseif($Action -eq 'stop'){StopIfRunning $tunnelService;StopIfRunning $service;StopIfRunning $pgService}
+elseif($Action -eq 'tunnel'){
+ if(!(Get-Service $service -ErrorAction SilentlyContinue)){throw 'Instale o rastreamento primeiro.'}
+ $secure=Read-Host 'Token do tunel dedicado (rota exclusiva http://127.0.0.1:5055)' -AsSecureString
+ $ptr=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+ try{$token=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr);if($token -notmatch '^[A-Za-z0-9_+/=.-]{20,8192}$'){throw 'Token invalido.'}
+ [IO.File]::WriteAllText((Join-Path $data 'tunnel.secret'),$token)
+ }finally{[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr);$token=$null}
+ $args='tunnel --no-autoupdate --loglevel error run --token-file "'+(Join-Path $data 'tunnel.secret')+'"'
+ $xml=ServiceXml $tunnelService (Join-Path $bin 'cloudflared.exe') $args $bin
+ [IO.File]::WriteAllText((Join-Path $bin 'tunnel.xml'),$xml)
+ if(!(Get-Service $tunnelService -ErrorAction SilentlyContinue)){Run (Join-Path $bin 'tunnel.exe') @('install')}else{StopIfRunning $tunnelService;Set-Service $tunnelService -StartupType Automatic}
+ StartIfStopped $tunnelService
+}
+elseif($Action -eq 'tunnel-stop'){StopIfRunning $tunnelService;Set-Service $tunnelService -StartupType Disabled}
+elseif($Action -eq 'backup'){
+ StartIfStopped $pgService
+ $path=Join-Path $data ('backups\tracking-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'.dump')
+ $env:PGPASSWORD=[IO.File]::ReadAllText((Join-Path $data 'pg-app.secret'))
+ try{Run (Join-Path $bin 'postgres\bin\pg_dump.exe') @('-h','127.0.0.1','-p','55432','-U','artisys_tracking','-Fc','-f',$path,'artisys_tracking')}finally{Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue}
+ Write-Host "Backup de telemetria: $path"
+}
+elseif($Action -eq 'restore'){
+ $file=Read-Host 'Nome do arquivo .dump no diretorio de backups (sem caminho)'
+ if($file -notmatch '^tracking-[0-9]{8}-[0-9]{6}\.dump$'){throw 'Nome invalido.'}
+ $path=Join-Path (Join-Path $data 'backups') $file
+ if(!(Test-Path $path)){throw 'Backup nao encontrado.'}
+ if((Read-Host 'Digite RESTAURAR para substituir a telemetria atual') -ne 'RESTAURAR'){throw 'Cancelado'}
+ & $PSCommandPath -Action backup
+ StopIfRunning $tunnelService;StopIfRunning $service
+ $env:PGPASSWORD=[IO.File]::ReadAllText((Join-Path $data 'pg-app.secret'))
+ try{Run (Join-Path $bin 'postgres\bin\pg_restore.exe') @('-h','127.0.0.1','-p','55432','-U','artisys_tracking','--clean','--if-exists','--single-transaction','--exit-on-error','-d','artisys_tracking',$path)}finally{Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue}
+ StartTracking
+}
