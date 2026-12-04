@@ -1,8 +1,16 @@
 const day=v=>{if(!v)return null;const s=String(v);if(!/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(s)||!Number.isFinite(Date.parse(s)))throw Error('Data inválida.');const d=s.slice(0,10);if(new Date(d+'T12:00:00Z').toISOString().slice(0,10)!==d)throw Error('Data inválida.');return d};
+const brazilDate=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'});
+export function localReportDay(value){
+ if(typeof value!=='string'||!value)throw Error('Data inválida.');
+ if(/^\d{4}-\d{2}-\d{2}$/.test(value))return day(value);
+ if(!Number.isFinite(Date.parse(value)))throw Error('Data inválida.');
+ const p=Object.fromEntries(brazilDate.formatToParts(new Date(value)).map(x=>[x.type,x.value]));
+ return p.year+'-'+p.month+'-'+p.day;
+}
 export function reportFilter(input={}){
  const from=day(input.from),to=day(input.to),assetId=String(input.assetId??'').trim();
  if(from&&to&&from>to)throw Error('Data inicial posterior à final.');
- return {assetId,from,to,vehicle:id=>!assetId||id===assetId,date:value=>{if(!from&&!to)return true;if(!value)return false;let d;try{d=day(value)}catch{return false}return (!from||d>=from)&&(!to||d<=to)}};
+ return {assetId,from,to,vehicle:id=>!assetId||id===assetId,date:value=>{if(!from&&!to)return true;if(!value)return false;let d;try{d=localReportDay(value)}catch{return false}return (!from||d>=from)&&(!to||d<=to)}};
 }
 export function financialDate(x){return x.occurredAt??x.metadata?.occurredAt??null}
 export function financeAsset(x){return x.allocation?.kind==='vehicle'?x.allocation.id:x.metadata?.vehicleAssetId??x.metadata?.assetId??null}
