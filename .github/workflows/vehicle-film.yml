@@ -1,4 +1,4 @@
-name: Filme da Ficha do Veículo
+name: Demonstração completa da Frota
 on:
   pull_request:
     branches: [main]
@@ -13,7 +13,7 @@ permissions:
 jobs:
   film:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,14 +29,13 @@ jobs:
         continue-on-error: true
         with:
           github-token: ${{ github.token }}
-          run-id: 47403975394
-          name: ficha-veiculo-video
-          path: qa-artifacts/previous-film
+          run-id: 47406428970
+          name: ficha-veiculo-fotos
+          path: qa-artifacts/film-photos
       - name: Preparar e conferir fotografias locais
         timeout-minutes: 2
         run: |
           mkdir -p qa-artifacts/film-photos
-          python3 tooling/recover-film-photos.py qa-artifacts/previous-film qa-artifacts/film-photos
           photo() {
             local target="qa-artifacts/film-photos/$1.jpg"
             if [ ! -s "$target" ]; then
@@ -60,7 +59,7 @@ jobs:
           assert len(set(hashes)) == 3, 'Fotos duplicadas'
           PY
       - name: Preparar banco e gravar fluxo real
-        timeout-minutes: 4
+        timeout-minutes: 7
         env:
           FROTA_FILM: '1'
         run: npx playwright test tests/e2e/vehicle-film.spec.mjs --workers=1
@@ -72,11 +71,52 @@ jobs:
           path: qa-artifacts/film-photos/
           retention-days: 14
           if-no-files-found: warn
+      - name: Converter MP4 e conferir arquivos exportados
+        run: |
+          mkdir -p qa-artifacts/entrega
+          video=$(find test-results -name ArtiSys-Frota-Completo.webm -print -quit)
+          test -n "$video"
+          ffmpeg -hide_banner -loglevel error -y -i "$video" -c:v libx264 -preset fast -crf 21 -pix_fmt yuv420p -movflags +faststart qa-artifacts/entrega/ArtiSys-Frota-Completo.mp4
+          find test-results -type f \( -name '*.pdf' -o -name '*.xlsx' -o -name 'CREDITOS.txt' \) -exec cp {} qa-artifacts/entrega/ \;
+          python3 - <<'PY'
+          import pathlib, zipfile
+          root = pathlib.Path('qa-artifacts/entrega')
+          pdfs=list(root.glob('*.pdf'))
+          excels=list(root.glob('*.xlsx'))
+          assert len(pdfs)==7 and len(excels)==7, (len(pdfs),len(excels))
+          for p in pdfs:
+              assert p.read_bytes().startswith(b'%PDF'), p
+          for p in excels:
+              with zipfile.ZipFile(p) as z:
+                  assert 'xl/workbook.xml' in z.namelist(), p
+          PY
+          ffprobe -v error -show_entries format=duration,size -of json qa-artifacts/entrega/ArtiSys-Frota-Completo.mp4
+      - name: Publicar MP4
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArtiSys-Frota-Completo-MP4
+          path: qa-artifacts/entrega/ArtiSys-Frota-Completo.mp4
+          retention-days: 14
+          if-no-files-found: error
+      - name: Publicar PDFs
+        uses: actions/upload-artifact@v4
+        with:
+          name: Relatorios-PDF
+          path: qa-artifacts/entrega/*.pdf
+          retention-days: 14
+          if-no-files-found: error
+      - name: Publicar Excel
+        uses: actions/upload-artifact@v4
+        with:
+          name: Relatorios-Excel
+          path: qa-artifacts/entrega/*.xlsx
+          retention-days: 14
+          if-no-files-found: error
       - name: Publicar vídeo e créditos
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ficha-veiculo-video
+          name: frota-completo-evidencias
           path: test-results/
           retention-days: 14
           if-no-files-found: error
