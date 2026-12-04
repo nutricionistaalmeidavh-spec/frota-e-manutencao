@@ -42,9 +42,6 @@ export function createTrackingService({persistence,fleet,api=unavailable}){
   return {range,points:unique,trips:trips.filter(r=>r.deviceId===deviceId).map(safeReport),stops:stops.filter(r=>r.deviceId===deviceId).map(safeReport),events:events.filter(r=>r.deviceId===deviceId&&['geofenceEnter','geofenceExit'].includes(r.type)).map(r=>({id:r.id,type:r.type,eventTime:date(r.eventTime),geofenceId:r.geofenceId})),truncated:raw.length>=10000};
  }
  const actions={
-  configure:async i=>{if(!api.configure)throw Error('Configuração disponível no desktop.');return api.configure(i)},
-  start:async()=>{if(!api.control)throw Error('Serviço disponível no desktop.');return api.control('start')},
-  stop:async()=>{if(!api.control)throw Error('Serviço disponível no desktop.');return api.control('stop')},
   link:i=>serial(async()=>{
    const s=await requireApi(),assetId=String(i.assetId??'');
    const vehicle=need(await fleet.vehicles.get(assetId),'Veículo não encontrado.').payload,old=await links.get(assetId);
