@@ -152,6 +152,11 @@ jobs:
           path: qa-artifacts/entrega/*.xlsx
           retention-days: 14
           if-no-files-found: error
+      - name: Diagnóstico do geocodificador do Traccar
+        if: always()
+        run: |
+          curl -s -o /dev/null -w 'Nominatim a partir do runner: HTTP %{http_code}\n' --max-time 10 -A 'ArtiSys-Frota-QA/1.0' 'https://nominatim.openstreetmap.org/reverse?format=json&lat=-21.17&lon=-47.81' || true
+          docker compose -f qa/tracking-compose.yml -f qa/film-geocoder.yml logs traccar 2>/dev/null | grep -iE 'geocod|nominatim' | tail -15 || true
       - name: Publicar vídeo e créditos
         if: always()
         uses: actions/upload-artifact@v4
@@ -163,3 +168,29 @@ jobs:
       - name: Descartar servidor GPS de demonstração
         if: always()
         run: docker compose -f qa/tracking-compose.yml down -v --remove-orphans
+  entrega:
+    # Publica o MP4 final num branch próprio do repositório, para baixar sem a interface de artefatos.
+    needs: film
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ArtiSys-Frota-Completo-MP4
+          path: entrega
+      - name: Gravar no branch entrega/video-demo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q repo && cd repo
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git fetch -q --depth=1 origin entrega/video-demo 2>/dev/null; then git checkout -q -B entrega/video-demo FETCH_HEAD; else git checkout -q --orphan entrega/video-demo; fi
+          cp ../entrega/ArtiSys-Frota-Completo.mp4 .
+          printf 'Vídeo gerado pelo workflow "%s" a partir de %s (%s).\n' "$GITHUB_WORKFLOW" "$GITHUB_SHA" "$GITHUB_REF_NAME" > LEIAME.txt
+          git add ArtiSys-Frota-Completo.mp4 LEIAME.txt
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Vídeo da demonstração (${GITHUB_SHA::7})"
+          git push -q origin HEAD:entrega/video-demo

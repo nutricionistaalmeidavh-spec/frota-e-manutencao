@@ -216,8 +216,9 @@ test('gravar demonstração comercial e emitir relatórios',async({browser},info
  await access(mapPath);await page.getByText('Mapa offline (.pmtiles)',{exact:true}).click();await page.getByLabel('Selecionar mapa local').setInputFiles(mapPath);
  await expect(page.getByText('Mapa offline (.pmtiles) · configurado',{exact:true})).toBeVisible();await expect(page.locator('.maplibregl-canvas')).toBeVisible();
  await page.getByText('Mapa offline (.pmtiles) · configurado',{exact:true}).click();
- const places=await page.locator('.place-cell b').allInnerTexts();console.log('[GPS] localização exibida:',places.join(' | '));
- expect(places.some(t=>t&&t!=='Local sem nome')).toBeTruthy();
+ // Nome de rua: endereço do Traccar ou, sem ele, a via do próprio mapa offline.
+ await expect.poll(async()=>(await page.locator('.place-cell b').allInnerTexts()).filter(t=>/\b(Rua|Avenida|Av\.|Rodovia|Alameda|Travessa|Estrada|Via|Praça)\b/i.test(t)).length,{timeout:20000}).toBeGreaterThan(0);
+ const places=await page.locator('.place-cell').allInnerTexts();console.log('[GPS] localização exibida:',places.map(t=>t.replace(/\s+/g,' ')).join(' | '));
 
  await go('overview');await expect(page.getByTestId('action-maintenanceDue')).toContainText('1');
  await page.mouse.move(700,300);await pause(800);

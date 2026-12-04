@@ -33,15 +33,17 @@
     "prepare:tracking": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-tracking.ps1"
   },
   "dependencies": {
+    "@mapbox/vector-tile": "^2.0.5",
+    "electron-updater": "^6.6.2",
+    "exceljs": "4.4.0",
+    "maplibre-gl": "^5.6.0",
+    "pbf": "^4.0.2",
+    "pdf-lib": "1.17.1",
+    "pmtiles": "^4.3.0",
+    "qrcode.react": "4.2.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
-    "electron-updater": "^6.6.2",
-    "selfsigned": "^3.0.1",
-    "exceljs": "4.4.0",
-    "pdf-lib": "1.17.1",
-    "maplibre-gl": "^5.6.0",
-    "pmtiles": "^4.3.0",
-    "qrcode.react": "4.2.0"
+    "selfsigned": "^3.0.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",
