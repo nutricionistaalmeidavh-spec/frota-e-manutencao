@@ -1,4 +1,5 @@
 param([ValidateSet('install','start','stop','tunnel','tunnel-stop','backup','restore')][string]$Action='install')
+function Sha256([string]$Path) { $h=[Security.Cryptography.SHA256]::Create();$s=[IO.File]::OpenRead([IO.Path]::GetFullPath($Path));try{return ([BitConverter]::ToString($h.ComputeHash($s))).Replace('-','').ToLowerInvariant()}finally{$s.Dispose();$h.Dispose()} }
 $ErrorActionPreference='Stop'
 $principal=[Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {throw 'Execute como administrador.'}
@@ -43,7 +44,7 @@ if($Action -eq 'install'){
  foreach($f in @('traccar.zip','java.zip','winsw.exe','postgres.zip','cloudflared.exe','SHA256SUMS.txt')){if(!(Test-Path (Join-Path $PSScriptRoot $f))){throw "Pacote ausente: $f"}}
  foreach($line in Get-Content (Join-Path $PSScriptRoot 'SHA256SUMS.txt')){
   if($line -match '^([0-9A-Fa-f]{64})  ([A-Za-z0-9_.-]+)$'){
-   $expected=$Matches[1];$name=$Matches[2];if((Get-FileHash (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash -ne $expected){throw "Pacote alterado: $name"}
+   $expected=$Matches[1];$name=$Matches[2];if((Sha256 (Join-Path $PSScriptRoot $name)) -ne $expected){throw "Pacote alterado: $name"}
   }else{throw 'Manifesto invalido.'}
  }
  if(Get-NetTCPConnection -State Listen -LocalPort 5055,8082,55432 -ErrorAction SilentlyContinue){throw 'Portas locais 5055, 8082 ou 55432 em uso. Nenhum servico existente sera alterado.'}
