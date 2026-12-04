@@ -1,3 +1,4 @@
+import {preventiveAlert,warningLead,reportFilter} from './refinements.js';
 import {createEntityRepository} from '../shared/core.mjs';
 const str=(x,label)=>{if(typeof x!=='string'||!x.trim())throw Error('Informe '+label+'.');return x.trim()};
 const num=(x,label)=>{if(x==null||x===''||!Number.isFinite(Number(x))||Number(x)<0)throw Error('Valor inválido: '+label+'.');return Number(x)};
@@ -7,7 +8,7 @@ const must=(x,label)=>{if(!x)throw Error(label+' não encontrado.');return x};
 const status=(p,...allowed)=>{if(!allowed.includes(p.status))throw Error('Etapa não permitida para esta ordem.')};
 const version=(r,v)=>{if(v!=null&&Number(v)!==(r?.version??0))throw Error('Registro atualizado. Reabra antes de salvar.')};
 const optional=x=>typeof x==='string'?x.trim():'';
-export function createCommercialServices({persistence,fleet}){
+export function createCommercialServices({persistence,fleet,getCompany=async()=>null}){
  const customers=createEntityRepository(persistence,{collection:'commercial.customers'});
  const people=createEntityRepository(persistence,{collection:'commercial.people'});
  const equipment=createEntityRepository(persistence,{collection:'fleet.equipment'});
@@ -34,7 +35,7 @@ export function createCommercialServices({persistence,fleet}){
   const p=r.payload,e=must(await equipment.get(p.equipmentId),'Equipamento').payload;
   const current=p.metric==='hourmeter'?e.hourmeter:Date.now();
   const next=p.metric==='hourmeter'?p.baseline+p.interval:Date.parse(p.baseline)+p.interval*86400000;
-  return {...r,payload:{...p,assetId:e.assetId,current,due:current>=next,next:p.metric==='hourmeter'?next:new Date(next).toISOString()}};
+  const remaining=p.metric==='hourmeter'?next-current:Math.ceil((next-current)/86400000);return {...r,payload:{...p,assetId:e.assetId,current,due:current>=next,...preventiveAlert({metric:p.metric,interval:p.interval,remaining,due:current>=next,lead:p.warningLead}),next:p.metric==='hourmeter'?next:new Date(next).toISOString()}};
  }
  function billing(i){
   const mode=i.billingMode??'fixed';if(!['fixed','hour','day','km'].includes(mode))throw Error('Modalidade inválida.');
@@ -51,7 +52,7 @@ export function createCommercialServices({persistence,fleet}){
    if(p.actualCostMinor>0)result.push(entry('commercial-cost:'+p.id,'expense',p.actualCostMinor,'Custo direto OS '+p.id,[]));
   }
   for(const r of await plans.list())for(const e of r.payload.history??[]){
-   if(e.costMinor>0){const id='equipment-maintenance:'+e.id;result.push({id,derived:true,version:r.version,payload:{id,direction:'expense',amountMinor:e.costMinor,description:'Manutenção equipamento '+r.payload.equipmentId,allocation:{kind:'vehicle',id:e.assetId},metadata:{category:'maintenance',equipmentId:r.payload.equipmentId},occurredAt:e.performedAt??e.createdAt??null,status:'open',settlements:[]}})}
+   if(e.costMinor>0){const id='equipment-maintenance:'+e.id;result.push({id,derived:true,version:r.version,payload:{id,direction:'expense',amountMinor:e.costMinor,description:'Manutenção equipamento '+r.payload.equipmentId,allocation:{kind:'vehicle',id:e.assetId},metadata:{category:'maintenance',equipmentId:r.payload.equipmentId},occurredAt:e.occurredAt??e.performedAt??e.createdAt??null,status:'open',settlements:[]}})}
   }
   return result;
  }
@@ -68,7 +69,7 @@ export function createCommercialServices({persistence,fleet}){
     if(old&&(old.payload.equipmentId!==equipmentId||old.payload.metric!==metric))throw Error('Equipamento e critério não podem ser alterados.');
     const interval=num(i.interval??old?.payload.interval,'intervalo');if(interval<=0)throw Error('Intervalo deve ser positivo.');
     const baseline=old?.payload.baseline??(metric==='hourmeter'?e.hourmeter:new Date().toISOString());
-    return plans.save({id,equipmentId,name:str(i.name??old?.payload.name,'nome'),metric,interval,baseline,history:old?.payload.history??[]},{expectedVersion:old?.version??0});
+    return plans.save({id,equipmentId,name:str(i.name??old?.payload.name,'nome'),metric,interval,baseline,warningLead:warningLead(metric,interval,i.warningLead??old?.payload.warningLead),history:old?.payload.history??[]},{expectedVersion:old?.version??0});
    }),
    perform:i=>serial(async()=>{
     const r=must(await plans.get(str(i.id,'plano')),'Plano');version(r,i.expectedVersion);
@@ -90,7 +91,7 @@ export function createCommercialServices({persistence,fleet}){
    const inspection={id:crypto.randomUUID(),result:i.result,performedAt:when,inspector:str(i.inspector,'responsável'),notes:str(i.notes,'observações')};
    return equipment.save({...p,inspectionDue:next,inspectionStatus:i.result,inspections:[...(p.inspections??[]),inspection]},{expectedVersion:r.version});
   })}},
-  'service-orders':{kind:'table-form',load:async()=>({rows:await jobs.list()}),actions:{
+  'service-orders':{kind:'table-form',load:async()=>({rows:await jobs.list(),company:await getCompany()}),actions:{
    create:i=>serial(async()=>{
     const id=str(i.id,'OS'),customerId=str(i.customerId,'cliente'),assetId=str(i.assetId,'veículo');
     await must(await customers.get(customerId),'Cliente');await must(await fleet.vehicles.get(assetId),'Veículo');
@@ -151,7 +152,7 @@ export function createCommercialServices({persistence,fleet}){
    })),
    cancel:i=>serial(()=>mutate(i,p=>{status(p,'draft','authorized','in-progress');return {...p,status:'cancelled',cancelReason:str(i.reason,'motivo'),cancelledAt:new Date().toISOString()}}))
   }},
-  receivables:{kind:'table-form',load:async()=>({rows:await receivables()}),actions:{settle:i=>serial(()=>mutate(i,p=>{
+  receivables:{kind:'table-form',load:async(context={})=>{const scope=reportFilter(context);return {rows:(await receivables()).filter(r=>scope.vehicle(r.payload.assetId)&&scope.date(r.payload.completedAt))}},actions:{settle:i=>serial(()=>mutate(i,p=>{
    status(p,'completed');const amountMinor=cents(i.amountMinor,'recebimento');
    if(amountMinor<=0||amountMinor>totals(p).balanceMinor)throw Error('Valor excede o saldo ou é inválido.');
    return {...p,settlements:[...(p.settlements??[]),{id:crypto.randomUUID(),amountMinor,receivedAt:new Date().toISOString()}]};
