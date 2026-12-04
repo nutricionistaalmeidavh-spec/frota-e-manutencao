@@ -29,10 +29,10 @@ $notices=Join-Path $root 'licenses'
 New-Item -ItemType Directory -Force $notices | Out-Null
 # Retain all licenses and notices included in the upstream archives.
 $licenses=@{
- 'traccar-Apache-2.0.txt'='https://raw.githubusercontent.com/traccar/traccar/v6.18.1/LICENSE'
- 'winsw-MIT.txt'='https://raw.githubusercontent.com/winsw/winsw/v2.14.2/LICENSE'
+ 'traccar-Apache-2.0.txt'='https://raw.githubusercontent.com/traccar/traccar/v6.18.1/LICENSE.txt'
+ 'winsw-MIT.txt'='https://raw.githubusercontent.com/winsw/winsw/v2.14.2/LICENSE.txt'
  'cloudflared-Apache-2.0.txt'='https://raw.githubusercontent.com/cloudflare/cloudflared/2026.11.1/LICENSE'
  'postgresql.txt'='https://raw.githubusercontent.com/postgres/postgres/REL_17_12/COPYRIGHT'
 }
-foreach ($name in $licenses.Keys) {Invoke-WebRequest -UseBasicParsing -Uri $licenses[$name] -OutFile (Join-Path $notices $name)}
+foreach ($name in $licenses.Keys) {Write-Host "License: $name"; Invoke-WebRequest -UseBasicParsing -Uri $licenses[$name] -OutFile (Join-Path $notices $name)}
 Get-ChildItem $root -File | Where-Object {$_.Name -ne 'SHA256SUMS.txt'} | ForEach-Object {"$(Sha256 $_.FullName)  $($_.Name)"} | Set-Content (Join-Path $root 'SHA256SUMS.txt') -Encoding ASCII
