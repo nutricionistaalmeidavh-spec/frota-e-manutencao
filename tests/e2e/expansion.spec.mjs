@@ -21,8 +21,8 @@ test('importação, orçamento, execução e recebimento comercial',async({page}
  await page.getByRole('button',{name:'Criar',exact:true}).click();
  const field=key=>page.getByTestId('field-'+key);
  await field('customerId').fill('C-E2E');
- await field('assetId').selectOption('V-E2E');
- await page.getByLabel('Serviço',{exact:true}).fill('Içamento de equipamento');
+ await page.getByLabel('Veículo',{exact:false}).selectOption('V-E2E');
+ await page.getByLabel(/^Serviço/).fill('Içamento de equipamento');
  await field('address').fill('Rua de teste');
  await field('operator').fill('Operador de teste');
  await field('scheduledAt').fill('2026-12-05T10:00');
