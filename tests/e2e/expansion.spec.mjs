@@ -20,7 +20,7 @@ test('importação, orçamento, execução e recebimento comercial',async({page}
  await page.getByTestId('nav-service-orders').click();
  await page.getByRole('button',{name:'Criar',exact:true}).click();
  const field=key=>page.getByTestId('field-'+key);
- await field('customerId').fill('C-E2E');
+ await field('customerId').selectOption('C-E2E');
  await page.getByLabel('Veículo',{exact:false}).selectOption('V-E2E');
  await page.getByLabel(/^Serviço/).fill('Içamento de equipamento');
  await field('address').fill('Rua de teste');
