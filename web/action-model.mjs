@@ -6,7 +6,7 @@ export const ACTION_LABELS = Object.freeze({
   receive:'Entrada de estoque',consume:'Saída de estoque',reserve:'Reservar peças',
   release:'Liberar reserva',addExpense:'Registrar despesa',csv:'Exportar CSV',
   issue:'Registrar emissão',backup:'Criar cópia local',restore:'Restaurar cópia',
-  dispatch:'Iniciar viagem',event:'Atualizar andamento',incident:'Registrar ocorrência',tripExpense:'Despesa da viagem',install:'Instalar pneu',removeTire:'Retirar pneu'
+  settle:'Registrar recebimento',dispatch:'Iniciar viagem',event:'Atualizar andamento',incident:'Registrar ocorrência',tripExpense:'Despesa da viagem',install:'Instalar pneu',removeTire:'Retirar pneu'
 });
 export const REPORT_TYPES = [
   {value:'vehicle-cost',label:'Custos por veículo'},
@@ -26,6 +26,12 @@ const triggerTypes=[
 ];
 export function getActionFields(screen,action,{selected=null,vehicles=[],drivers=[],routes=[],contracts=[],plans=[],suppliers=[],backups=[]}={}){
  const vehicle=assetChoice(vehicles);
+ if(screen==='customers'&&action==='save')return [f('id','Código','text',{required:true,readOnly:!!selected}),f('name','Nome ou razão social','text',{required:true}),f('taxId','CPF/CNPJ'),f('phone','Telefone'),f('email','E-mail'),f('address','Endereço')];
+ if(screen==='equipment'&&action==='save')return [f('id','Código','text',{required:true,readOnly:!!selected}),vehicle,f('name','Nome','text',{required:true}),f('serialNumber','Número de série','text',{required:true}),f('manufacturer','Fabricante'),f('model','Modelo'),num('capacityKg','Capacidade (kg)'),num('reachM','Alcance (m)'),num('hourmeter','Horímetro (h)'),f('inspectionDue','Próxima inspeção','date'),f('notes','Observações','textarea')];
+ if(screen==='service-orders'&&action==='create')return [f('customerId','Código do cliente','text',{required:true}),vehicle,f('equipmentId','Código do equipamento (opcional)'),f('description','Serviço','textarea',{required:true}),f('address','Endereço da execução','text',{required:true}),f('operator','Operador','text',{required:true}),f('helpers','Ajudantes'),f('scheduledAt','Início previsto','datetime-local',{required:true}),f('scheduledEnd','Fim previsto','datetime-local',{required:true}),money('priceMinor','Valor acordado (R$)',{required:true,min:0.01})];
+ if(screen==='service-orders'&&action==='complete')return [num('workedHours','Horas trabalhadas',{required:true,min:0.01}),money('actualCostMinor','Custo direto (R$)',{required:true}),f('dueDate','Vencimento','date',{required:true}),f('executionNotes','Relato de execução','textarea'),f('proofRef','Referência do comprovante')];
+ if(screen==='service-orders'&&action==='cancel')return [f('reason','Motivo','textarea',{required:true})];
+ if(screen==='receivables'&&action==='settle')return [money('amountMinor','Valor recebido (R$)',{required:true,min:0.01})];
  if(screen==='fleet'&&action==='save')return [
   f('assetId','Código interno','text',{required:true,readOnly:!!selected,placeholder:'Ex.: CAM-001'}),
   f('plate','Placa','text',{required:true,placeholder:'ABC1D23'}),
@@ -54,7 +60,7 @@ export function getActionFields(screen,action,{selected=null,vehicles=[],drivers
  if(screen==='work-orders'&&action==='authorize')return [f('authorizedByPartyId','Responsável pela autorização','text',{required:true})];
  if(screen==='work-orders'&&action==='start')return [f('technicianPartyId','Técnico responsável','text',{required:true})];
  if(screen==='work-orders'&&action==='complete')return [f('notes','Observações da conclusão','textarea'),num('meterReading','Leitura final (opcional)')];
- if(['work-orders','freights'].includes(screen)&&action==='cancel')return [f('reason','Motivo do cancelamento','textarea',{required:true})];
+ if(['work-orders','freights','service-orders'].includes(screen)&&action==='cancel')return [f('reason','Motivo do cancelamento','textarea',{required:true})];
  if(screen==='inventory'&&['receive','consume','reserve','release'].includes(action))return [
   f('sku','Código da peça (SKU)','text',{required:true}),num('quantity','Quantidade',{required:true,min:0.001})
  ];
@@ -161,6 +167,7 @@ export function defaultDraft(fields,selected=null){
   let value=getPath(selected?.payload??selected??{},field.key);
   if(field.type==='money'&&value!=null)value=Number(value)/100;
   if(field.type==='date'&&value)value=String(value).slice(0,10);
+  if(field.type==='datetime-local'&&value){const d=new Date(value);if(Number.isFinite(d.getTime()))value=new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);}
   if(field.type==='baseline'&&typeof value==='string')value=value.slice(0,10);
   draft[field.key]=value==null?(field.options?.[0]?.value??''):String(value);
  }
@@ -184,9 +191,13 @@ export function buildActionInput(screen,action,fields,draft,{selected=null,uuid=
    }
   }
   if(field.type==='date')value=new Date(input+'T12:00:00').toISOString();
+  if(field.type==='datetime-local')value=new Date(input).toISOString();
   setPath(payload,field.key,value);
  }
  const existing=selected?.payload??selected??null;
+ if(screen==='service-orders')payload.id=action==='create'?uuid():existing?.id;
+ if(screen==='receivables')payload.id=existing?.id;
+ if(selected?.version!=null&&['customers','equipment','service-orders','receivables'].includes(screen)&&action!=='create')payload.expectedVersion=selected.version;
  if(action==='save'&&existing&&['fleet','preventive-plans','checklists','drivers','freight-routes','freight-contracts','tires','documents','suppliers'].includes(screen)){
   if(screen==='fleet')payload.assetId=existing.assetId;
   else if(screen==='drivers')payload.partyId=existing.partyId;
@@ -215,6 +226,9 @@ export function buildActionInput(screen,action,fields,draft,{selected=null,uuid=
 }
 export function allowedActions(screen,selected=null,{backups=[]}={}){
  const p=selected?.payload??selected;
+ if(['customers','equipment'].includes(screen))return ['save'];
+ if(screen==='receivables')return p&&p.balanceMinor>0?['settle']:[];
+ if(screen==='service-orders')return !p?['create']:['create',...(p.status==='draft'?['authorize','cancel']:p.status==='authorized'?['start','cancel']:p.status==='in-progress'?['complete','cancel']:[])];
  if(screen==='fleet')return p?['save','remove']:['save'];
  if(screen==='readings')return p?['save']:[];
  if(screen==='preventive-plans')return p?['create','save']:['create'];
