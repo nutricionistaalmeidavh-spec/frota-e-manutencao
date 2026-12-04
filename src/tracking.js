@@ -6,7 +6,7 @@ export function positionView(p){
  if(!p||p.valid!==true||!finite(p.latitude)||!finite(p.longitude)||Math.abs(p.latitude)>90||Math.abs(p.longitude)>180)return null;
  const fixTime=date(p.fixTime);if(!fixTime)return null;
  const serverTime=date(p.serverTime);
- return {id:p.id,deviceId:p.deviceId,latitude:p.latitude,longitude:p.longitude,fixTime,serverTime,speedKmh:Math.round(Math.max(0,finite(p.speed)?p.speed:0)*185.2)/100,battery:finite(p.attributes?.batteryLevel)?Math.max(0,Math.min(100,p.attributes.batteryLevel)):null,delayed:!!serverTime&&Date.parse(serverTime)-Date.parse(fixTime)>30000};
+ return {id:p.id,deviceId:p.deviceId,latitude:p.latitude,longitude:p.longitude,course:finite(p.course)&&p.course>=0&&p.course<=360?p.course%360:null,fixTime,serverTime,speedKmh:Math.round(Math.max(0,finite(p.speed)?p.speed:0)*185.2)/100,battery:finite(p.attributes?.batteryLevel)?Math.max(0,Math.min(100,p.attributes.batteryLevel)):null,delayed:!!serverTime&&Date.parse(serverTime)-Date.parse(fixTime)>30000};
 }
 export function trackingRange({from,to}={}){
  const a=date(from),b=date(to);if(!a||!b||b<=a)throw Error('Informe o período inicial e final.');
