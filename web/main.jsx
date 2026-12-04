@@ -31,6 +31,7 @@ const shortDate=v=>{if(!v)return '—';const d=new Date(v);return Number.isNaN(d
 const brl=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(v??0)/100);
 const numeric=v=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:2}).format(Number(v??0));
 const screenHelp={
+ 'equipment-plans':'Planeje e registre manutenções pelo horímetro ou calendário do equipamento.' ,
  'fleet-import':'Cole um CSV de veículos exportado da planilha, confira as linhas e importe sem sobrescrever cadastros.',
  customers:'Cadastro dos clientes atendidos.',
  equipment:'Controle dos equipamentos hidráulicos vinculados à frota.',
@@ -57,6 +58,7 @@ const screenHelp={
  settings:'Gerencie cópias de segurança locais com indicação do que será restaurado.'
 };
 const columns={
+ 'equipment-plans':[['id','Código'],['equipmentId','Equipamento'],['name','Plano'],['interval','Intervalo'],['next','Próximo marco'],['due','Vencida']],
  customers:[['id','Código'],['name','Cliente'],['taxId','CPF/CNPJ'],['phone','Telefone']],
  equipment:[['id','Código'],['assetId','Veículo'],['name','Equipamento'],['serialNumber','Série'],['hourmeter','Horas'],['inspectionDue','Próxima inspeção']],
  'service-orders':[['id','OS'],['customerId','Cliente'],['assetId','Veículo'],['description','Serviço'],['scheduledAt','Início previsto'],['status','Situação'],['priceMinor','Valor']],
@@ -73,16 +75,18 @@ const columns={
  'freight-contracts':[['id','Contrato'],['customerPartyId','Cliente'],['rateType','Tarifa'],['rateMinor','Valor']],
  'preventive-plans':[['name','Plano'],['assetId','Veículo'],['trigger.metric','Critério'],['due.due','Situação']],
  'work-orders':[['id','OS'],['title','Descrição'],['assetId','Veículo'],['status','Situação'],['totalCostMinor','Valor']],
- schedule:[['id','OS'],['title','Descrição'],['assetId','Veículo'],['status','Situação'],['openedAt','Aberta em']],
+ schedule:[['id','OS'],['agendaType','Tipo'],['title','Descrição'],['assetId','Veículo'],['status','Situação'],['scheduledAt','Data']],
  inventory:[['sku','Código da peça'],['onHand','Disponível + reservado'],['reserved','Reservado']],
  checklists:[['title','Inspeção'],['assetId','Veículo'],['status','Situação'],['notes','Observações']],
- finance:[['description','Lançamento'],['allocation.kind','Origem'],['allocation.id','Referência'],['amountMinor','Valor'],['dueDate','Vencimento']],
+ finance:[['direction','Tipo'],['description','Lançamento'],['allocation.kind','Origem'],['allocation.id','Referência'],['amountMinor','Valor'],['dueDate','Vencimento']],
  reports:[['type','Relatório emitido'],['issuedAt','Emissão'],['size','Tamanho']],
  settings:[['id','Cópia local'],['createdAt','Criada em']]
 };
 const columnValue=(row,key)=>key.split('.').reduce((o,k)=>o?.[k],key.startsWith('due.')?row:unwrap(row));
 function formatValue(value,key){
  if(['scheduledAt','scheduledEnd'].includes(key)&&value)return new Date(value).toLocaleString('pt-BR');
+ if(key==='direction')return value==='income'?'Receita':'Despesa';
+ if(key==='next'&&typeof value==='string')return shortDate(value);
  if(key==='inspectionDue')return shortDate(value);
  if(key==='due.due')return value?'Vencida':'Em dia';
  if(key.includes('Minor'))return brl(value);
@@ -102,7 +106,7 @@ const navSections=[
  {name:'CONTROLE DA FROTA',items:['overview','fleet','readings','fuelings','tires','documents','suppliers']},
  {name:'MANUTENÇÃO',items:['preventive-plans','work-orders','schedule','inventory','checklists']},
  {name:'TRANSPORTES E FRETES',items:['freights','drivers','freight-routes','freight-contracts']},
- {name:'SERVIÇOS EXTERNOS',items:['customers','equipment','service-orders']},
+ {name:'SERVIÇOS EXTERNOS',items:['customers','equipment','equipment-plans','service-orders']},
  {name:'GESTÃO',items:['receivables','finance','reports','fleet-import','settings']}
 ];
 function actionTitle(screen,action,selected){
@@ -145,7 +149,8 @@ const metrics=[
  ['installedTires','Pneus instalados',''],
  ['fuelLiters','Litros abastecidos',''],
  ['plannedFreights','Fretes planejados',''],
- ['inTransitFreights','Fretes em viagem','']
+ ['inTransitFreights','Fretes em viagem',''],
+ ['commercialRevenueMinor','Receita comercial','money'],['commercialBalanceMinor','Contas a receber','money'],['commercialMarginMinor','Margem comercial direta','money']
 ];
 function App(){
  const [backend,setBackend]=useState(null),[hasUsers,setHasUsers]=useState(null);
