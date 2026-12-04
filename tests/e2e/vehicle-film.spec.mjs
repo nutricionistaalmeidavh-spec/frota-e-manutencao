@@ -10,7 +10,7 @@ const statePath='qa-artifacts/vehicle-film/state.json';
 test.describe.configure({mode:'serial'});
 test('preparar banco da frota',async({page})=>{
  test.skip(process.env.FROTA_FILM!=='1','Gravação comercial opcional, sem rede no produto');
- test.setTimeout(120000);
+ test.setTimeout(180000);
  await mkdir('qa-artifacts/vehicle-film',{recursive:true});
  const pause=ms=>page.waitForTimeout(ms);
  await page.goto('/');
@@ -91,8 +91,8 @@ test('preparar banco da frota',async({page})=>{
   await d.getByRole('button',{name:'Confirmar salvar'}).click();await expect(d).toHaveCount(0);
   await page.getByTestId('nav-preventive-plans').click();
   await page.getByRole('button',{name:'Novo plano preventivo',exact:true}).first().click();d=page.getByRole('dialog');
-  await d.getByTestId('field-assetId').selectOption(v.id);await d.getByTestId('field-trigger.metric').selectOption('odometer');
-  for(const [key,value] of Object.entries({name:'Revisão de óleo e filtros', 'trigger.interval':'10000','trigger.baseline':String(Number(v.km)-9000+i*800),'metadata.warningLead':'1500'}))await d.getByTestId('field-'+key).fill(value);
+  await d.getByTestId('field-assetId').selectOption(v.id);await d.getByTestId('field-trigger-metric').selectOption('odometer');
+  for(const [key,value] of Object.entries({name:'Revisão de óleo e filtros', 'trigger.interval':'10000','trigger.baseline':String(Number(v.km)-9000+i*800),'metadata.warningLead':'1500'}))await d.getByTestId('field-'+key.replaceAll('.','-')).fill(value);
   await d.getByRole('button',{name:'Criar plano',exact:true}).click();await expect(d).toHaveCount(0);
   await page.getByTestId('nav-work-orders').click();await page.getByRole('button',{name:'Nova ordem de serviço',exact:true}).first().click();d=page.getByRole('dialog');
   await d.getByTestId('field-assetId').selectOption(v.id);await d.getByTestId('field-type').selectOption('corrective');
@@ -108,7 +108,7 @@ test('preparar banco da frota',async({page})=>{
  }
  await page.getByTestId('nav-inventory').click();
  for(const [sku,quantity] of [['FILTRO-HID-32','12'],['OLEO-HID-46','80'],['MANGUEIRA-3-4','16']]){
-  await page.getByRole('button',{name:'Receber peças',exact:true}).first().click();const d=page.getByRole('dialog');
+  await page.getByRole('button',{name:'Entrada de estoque',exact:true}).first().click();const d=page.getByRole('dialog');
   await d.getByTestId('field-sku').fill(sku);await d.getByTestId('field-quantity').fill(quantity);
   await d.getByRole('button',{name:/Confirmar/}).click();await expect(d).toHaveCount(0);
  }
