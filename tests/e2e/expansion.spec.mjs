@@ -1,9 +1,15 @@
 import {test,expect} from '@playwright/test';
+import {PDFDocument} from 'pdf-lib';
+import {readFile} from 'node:fs/promises';
 test('importação, orçamento, execução e recebimento comercial',async({page},testInfo)=>{
  await page.goto('/');
  await page.getByTestId('password').fill('senha-e2e-comercial-2026');
  await page.getByTestId('auth-submit').click();
  await expect(page.getByText('Frota + Manutenção Preventiva')).toBeVisible();
+ await page.getByTestId('nav-settings').click();
+ await page.getByLabel('Nome da empresa').fill('Loca Munck QA');
+ await page.getByRole('button',{name:'Salvar identidade'}).click();
+ await expect(page.getByText('Identidade salva.',{exact:true})).toBeVisible();
  await page.getByTestId('nav-fleet-import').click();
  await page.getByLabel('Conteúdo CSV').fill('codigo;placa;km;horimetro\nV-E2E;ABC1D23;1500;10');
  await page.getByRole('button',{name:'Conferir linhas'}).click();
@@ -51,6 +57,7 @@ test('importação, orçamento, execução e recebimento comercial',async({page}
  await detail();
  const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Baixar PDF da OS / orçamento'}).click()]);
  expect(download.suggestedFilename()).toMatch(/\.pdf$/);
+ const pdf=await PDFDocument.load(await readFile(await download.path()));expect(pdf.getAuthor()).toBe('Loca Munck QA');
  await page.getByTestId('nav-receivables').click();
  await expect(page.locator('tbody')).toContainText('450,00');
  await detail();
