@@ -17,6 +17,7 @@ const money=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).
 export async function buildCommercialPdf(order,customer,company){
  const {PDFDocument,StandardFonts,rgb}=await import('pdf-lib');
  const doc=await PDFDocument.create(),font=await doc.embedFont(StandardFonts.Helvetica),bold=await doc.embedFont(StandardFonts.HelveticaBold);
+ doc.setTitle((company?.name||'ArtiSys')+' — OS '+order.id);doc.setAuthor(company?.name||'ArtiSys');
  let logo=null;if(company?.logo)logo=company.logo.startsWith('data:image/png')?await doc.embedPng(company.logo):await doc.embedJpg(company.logo);
  let page,y;
  const newPage=()=>{page=doc.addPage([595.28,841.89]);y=790;if(logo){const scale=Math.min(85/logo.width,42/logo.height);page.drawImage(logo,{x:468,y:774,width:logo.width*scale,height:logo.height*scale})}page.drawText(safe(company?.name||'ARTISYS / FROTA E MANUTENÇÃO').slice(0,65),{x:42,y,size:11,font:bold,color:rgb(.12,.3,.4)});y-=50};
