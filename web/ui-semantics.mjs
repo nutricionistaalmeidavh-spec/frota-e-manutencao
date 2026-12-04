@@ -35,7 +35,7 @@ export function canAnimateFix(prev,next){
 }
 
 export function moneySign(k,v,row={},screen=''){
- if(!Number.isFinite(Number(v))||Number(v)===0)return '';
+ if(!k.endsWith('Minor')||!Number.isFinite(Number(v))||Number(v)===0)return '';
  const tone=cellTone(k,v,row,screen);
  if(['marginMinor','resultMinor','commercialMarginMinor'].includes(k))return Number(v)>0?'+':'';
  if(['balanceMinor','commercialBalanceMinor'].includes(k))return '';
