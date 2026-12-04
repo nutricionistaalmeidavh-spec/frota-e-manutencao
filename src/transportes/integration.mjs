@@ -34,10 +34,9 @@ export function createTransportIntegration({persistence,fleet,finance}){
    return saveExisting(contracts,id,createFreightContract,input);
   }}},
   freights:{kind:'workflow',async load(){
-   const [all,entries]=await Promise.all([orders.list(),finance.list()]);
+   const [all,entries]=await Promise.all([orders.list(),finance.list()]);const expensesByFreight=new Map();for(const e of entries){const p=e.payload;if(p.direction!=='expense'||p.allocation?.kind!=='freight')continue;const a=expensesByFreight.get(p.allocation.id)??[];a.push({id:p.id,description:p.description,category:p.metadata?.category??'other',amountMinor:p.amountMinor});expensesByFreight.set(p.allocation.id,a)}
    return {rows:all.map(record=>{
-    const expenses=entries.filter(e=>e.payload.direction==='expense'&&e.payload.allocation?.kind==='freight'&&e.payload.allocation.id===record.payload.id)
-     .map(e=>({id:e.payload.id,description:e.payload.description,category:e.payload.metadata?.category??'other',amountMinor:e.payload.amountMinor}));
+    const expenses=expensesByFreight.get(record.payload.id)??[];
     const expenseMinor=expenses.reduce((sum,x)=>sum+x.amountMinor,0);
     return {...record,payload:{...record.payload,expenses,expenseMinor,marginMinor:record.payload.priceMinor-expenseMinor}};
    })};
