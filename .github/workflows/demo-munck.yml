@@ -29,7 +29,15 @@ jobs:
         timeout-minutes: 3
         run: |
           mkdir -p demo-map
-          docker run --rm -v "$PWD/demo-map:/data" ghcr.io/protomaps/go-pmtiles:v1.31.2@sha256:a52c195560a656b8309311a7d591b90eb2c5ae55ec9111f26049371d86a22a69 extract https://build.protomaps.com/20261116.pmtiles /data/ribeirao-preto.pmtiles --bbox=-47.89,-21.26,-47.73,-21.10 --maxzoom=15
+          image=ghcr.io/protomaps/go-pmtiles:v1.31.2@sha256:a52c195560a656b8309311a7d591b90eb2c5ae55ec9111f26049371d86a22a69
+          source=""
+          for days in 1 2 3 4 5 6; do
+            url="https://build.protomaps.com/$(date -u -d "$days days ago" +%Y%m%d).pmtiles"
+            if curl -fsI --max-time 8 "$url" >/dev/null; then source="$url"; break; fi
+          done
+          test -n "$source"
+          echo "Using $source"
+          docker run --rm -v "$PWD/demo-map:/data" "$image" extract "$source" /data/ribeirao-preto.pmtiles --bbox=-47.89,-21.26,-47.73,-21.10 --maxzoom=15
           test -s demo-map/ribeirao-preto.pmtiles
           docker run --rm -v "$PWD/demo-map:/data" ghcr.io/protomaps/go-pmtiles:v1.31.2@sha256:a52c195560a656b8309311a7d591b90eb2c5ae55ec9111f26049371d86a22a69 verify /data/ribeirao-preto.pmtiles
       - name: Record actual UI with populated SQLite and live GPS
