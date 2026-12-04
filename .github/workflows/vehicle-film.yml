@@ -5,6 +5,11 @@ on:
     paths:
       - 'tests/e2e/vehicle-film.spec.mjs'
       - 'tooling/recover-film-photos.py'
+      - 'tooling/compose-film.py'
+      - 'qa/film-geocoder.yml'
+      - 'qa/film/**'
+      - 'src/tracking.js'
+      - 'web/**'
       - '.github/workflows/vehicle-film.yml'
   workflow_dispatch:
 permissions:
@@ -23,9 +28,9 @@ jobs:
           node-version: '22'
       - name: Iniciar Traccar e PostgreSQL isolados
         timeout-minutes: 4
-        run: docker compose -f qa/tracking-compose.yml up -d
+        run: docker compose -f qa/tracking-compose.yml -f qa/film-geocoder.yml up -d
       - name: Instalar conversor MP4
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
       - run: npm run build:web
@@ -105,7 +110,13 @@ jobs:
           mkdir -p qa-artifacts/entrega
           video=$(find test-results -name ArtiSys-Frota-Completo.webm -print -quit)
           test -n "$video"
-          ffmpeg -hide_banner -loglevel error -y -i "$video" -c:v libx264 -preset fast -crf 21 -pix_fmt yuv420p -movflags +faststart qa-artifacts/entrega/ArtiSys-Frota-Completo.mp4
+          scenes=$(find test-results -name cenas.json -print -quit)
+          test -n "$scenes"
+          python3 tooling/compose-film.py "$video" "$scenes" qa-artifacts/entrega/ArtiSys-Frota-Completo.mp4 \
+            --banner qa/film/artisys-banner.jpg \
+            --contato "ArtiSys Frota & Manutenção" \
+            --contato "WhatsApp (16) 98233-8805 · artisys.dev"
+          ffmpeg -hide_banner -loglevel error -y -i "$video" -c:v libx264 -preset fast -crf 23 -pix_fmt yuv420p -movflags +faststart qa-artifacts/entrega/ArtiSys-Frota-Gravacao-Bruta.mp4
           find test-results -type f \( -name '*.pdf' -o -name '*.xlsx' -o -name 'CREDITOS.txt' \) -exec cp {} qa-artifacts/entrega/ \;
           python3 - <<'PY'
           import pathlib, zipfile

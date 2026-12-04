@@ -3,10 +3,11 @@ import {readFile,writeFile,mkdir,mkdtemp,rm,access} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
+import ExcelJS from 'exceljs';
 import {createStandaloneHost} from '../../runtime/host.mjs';
 import {createTraccarClient} from '../../runtime/traccar-client.mjs';
 import {sendDemoPosition,demoFrame} from '../../tooling/tracking-demo.mjs';
-test.use({viewport:{width:1440,height:900},video:'off',actionTimeout:8000,navigationTimeout:15000});
+test.use({viewport:{width:1440,height:900},video:'off',actionTimeout:8000,navigationTimeout:15000,locale:'pt-BR',timezoneId:'America/Sao_Paulo'});
 const vehicles=[
  {id:'MUNCK-01',plate:'RTA4C21',make:'Scania',model:'G Nextgen',year:'2021',km:'86420',hours:'2840',value:'468000',file:'https://upload.wikimedia.org/wikipedia/commons/0/0a/Scania_G_Nextgen_crane_truck_in_Sweden.jpg',credit:'DKjellby (CC0 1.0)',source:'https://commons.wikimedia.org/wiki/File:Scania_G_Nextgen_crane_truck_in_Sweden.jpg'},
  {id:'MUNCK-02',plate:'GHD7B63',make:'Mercedes-Benz',model:'Atego',year:'2004',km:'174560',hours:'5740',value:'295000',file:'https://upload.wikimedia.org/wikipedia/commons/e/e4/Mercedes-Benz_Atego_%28P1032721%29.jpg',credit:'Matti Blume (CC BY-SA 4.0)',source:'https://commons.wikimedia.org/wiki/File:Mercedes-Benz_Atego_(P1032721).jpg'},
@@ -56,7 +57,10 @@ async function startGPS(){
  expect(historic.points.length).toBeGreaterThan(3);
  console.log('[GPS] três dispositivos, histórico persistido:',historic.points.length);
  const point=demoFrame(15)[0];
- await call('geofence',{assetId:vehicles[0].id,name:'Obra Vale Verde',latitude:point.latitude,longitude:point.longitude,radius:70});
+ await call('geofence',{assetId:vehicles[0].id,name:'Portão da obra Vale Verde',latitude:point.latitude,longitude:point.longitude,radius:70});
+ const area=(i,meters)=>{const v=demoFrame(0)[i];return {latitude:v.latitude,longitude:v.longitude+meters/(111320*Math.cos(v.latitude*Math.PI/180))};};
+ for(const [i,name,meters] of [[0,'Obra Construtora Vale Verde · Distrito Industrial',500],[1,'Pátio Horizonte · Ipiranga',0],[2,'Metalúrgica Horizonte · Vila Tibério',-330]])
+  await call('geofence',{assetId:vehicles[i].id,name,...area(i,meters),radius:i===1?250:700});
  tick=12;let inflight=false;
  gpsTimer=setInterval(async()=>{if(inflight)return;inflight=true;try{await send(tick++,Date.now());}catch(e){gpsError=e;console.error('[GPS]',e.message);}finally{inflight=false;}},2200);
 }
@@ -126,13 +130,13 @@ test('preparar banco da frota',async({page})=>{
   await page.getByTestId('nav-service-orders').click();await page.getByRole('button',{name:'Novo serviço',exact:true}).first().click();d=page.getByRole('dialog');
   for(const [key,value] of Object.entries({customerId:'CLI-'+i,assetId:v.id,billingMode:'hour'}))await d.getByTestId('field-'+key).selectOption(value);
   await d.getByRole('textbox',{name:/^Serviço/}).fill(['Içamento de vigas pré-moldadas','Posicionamento de estruturas metálicas','Montagem de módulos de concreto'][i]);
-  for(const [key,value] of Object.entries({address:'Distrito Industrial, Ribeirão Preto - SP',operator:['Marcos Ferreira','Paulo Nascimento','Rafael Martins'][i],scheduledAt:now+'T07:00',scheduledEnd:now+'T17:00',rateMinor:String(370+i*60),estimatedUnits:'8'}))await d.getByTestId('field-'+key).fill(value);
+  for(const [key,value] of Object.entries({address:'Distrito Industrial, Ribeirão Preto - SP',operator:['Marcos Ferreira','Paulo Nascimento','Rafael Martins'][i],scheduledAt:now+'T07:00',scheduledEnd:now+'T17:00',rateMinor:String(370+i*60),estimatedUnits:'32'}))await d.getByTestId('field-'+key).fill(value);
   await d.getByRole('button',{name:'Confirmar criar'}).click();await expect(d).toHaveCount(0);
   const row=page.locator('tbody tr').filter({hasText:['Içamento de vigas pré-moldadas','Posicionamento de estruturas metálicas','Montagem de módulos de concreto'][i]});
   const open=()=>row.getByRole('button',{name:/Ver detalhes/}).click();
   for(const [action,confirmation] of [['Autorizar OS','Confirmar autorizar os'],['Iniciar OS','Confirmar iniciar os']]){await open();await page.getByRole('button',{name:action,exact:true}).click();await page.getByRole('button',{name:confirmation,exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);}
   await open();await page.getByRole('button',{name:'Concluir OS',exact:true}).click();d=page.getByRole('dialog');
-  await d.getByTestId('field-workedHours').fill(String(8+i));await d.getByTestId('field-actualCostMinor').fill(String(320+i*90));await d.getByTestId('field-dueDate').fill(new Date(Date.now()+30*86400000).toISOString().slice(0,10));await d.getByRole('button',{name:'Confirmar concluir os'}).click();await expect(d).toHaveCount(0);
+  await d.getByTestId('field-workedHours').fill(String(30+i*4));await d.getByTestId('field-actualCostMinor').fill(String(320+i*90));await d.getByTestId('field-dueDate').fill(new Date(Date.now()+30*86400000).toISOString().slice(0,10));await d.getByRole('button',{name:'Confirmar concluir os'}).click();await expect(d).toHaveCount(0);
  }
  const future=new Date(Date.now()+180*86400000).toISOString().slice(0,10);
  for(const [i,v] of vehicles.entries()){
@@ -146,7 +150,7 @@ test('preparar banco da frota',async({page})=>{
   await page.getByTestId('nav-preventive-plans').click();
   await page.getByRole('button',{name:'Novo plano preventivo',exact:true}).first().click();d=page.getByRole('dialog');
   await d.getByTestId('field-assetId').selectOption(v.id);await d.getByTestId('field-trigger-metric').selectOption('odometer');
-  for(const [key,value] of Object.entries({name:'Revisão de óleo e filtros', 'trigger.interval':'10000','trigger.baseline':String(Number(v.km)-9000+i*800),'metadata.warningLead':'1500'}))await d.getByTestId('field-'+key.replaceAll('.','-')).fill(value);
+  for(const [key,value] of Object.entries({name:'Troca de óleo e filtros', 'trigger.interval':'10000','trigger.baseline':String(Number(v.km)-[9000,9600,10400][i]),'metadata.warningLead':'1500'}))await d.getByTestId('field-'+key.replaceAll('.','-')).fill(value);
   await d.getByRole('button',{name:'Criar plano',exact:true}).click();await expect(d).toHaveCount(0);
   await page.getByTestId('nav-work-orders').click();await page.getByRole('button',{name:'Nova ordem de serviço',exact:true}).first().click();d=page.getByRole('dialog');
   await d.getByTestId('field-assetId').selectOption(v.id);await d.getByTestId('field-type').selectOption('corrective');
@@ -169,72 +173,148 @@ test('preparar banco da frota',async({page})=>{
  await startGPS();
  console.log('[preparar] banco persistido');
 });
-test('gravar sistema completo e emitir relatórios',async({browser},info)=>{
+async function planilhaCombustivel(){
+ // Mesmo formato das planilhas do cliente: logotipo e título no topo, cabeçalho na linha 5, uma aba por mês.
+ const w=new ExcelJS.Workbook();
+ for(const [mes,linhas] of [['AGOSTO',[['POSTO PRIME 11','2026-08-04',80,476],['POSTO DA CIDADE','2026-08-11',62.4,371.28],['POSTO PRIME 11','2026-08-19',75.1,446.85]]],['SETEMBRO',[['POSTO PRIME 11','2026-09-02',81.6,485.52],['POSTO DA CIDADE','2026-09-15',58.3,346.89]]],['OUTUBRO',[['POSTO PRIME 11','2026-10-02',80,473.6],['POSTO DA CIDADE','2026-10-03',17.68,104.66],['POSTO PRIME 11','2026-10-08',85.83,508.11]]]]){
+  const s=w.addWorksheet(mes);s.addRow(['LOCA MUNCK']);s.addRow([]);s.addRow(['','CONTROLE DE COMBUSTÍVEL']);s.addRow([]);
+  s.addRow(['DESPESA','DATA','LITROS','VALOR','OBSERVAÇÕES']);for(const [p,d,l,v] of linhas)s.addRow([p,new Date(d+'T12:00:00'),l,v,'']);
+ }
+ return Buffer.from(await w.xlsx.writeBuffer());
+}
+test('gravar demonstração comercial e emitir relatórios',async({browser},info)=>{
  test.skip(process.env.FROTA_FILM!=='1','Gravação comercial opcional');
- test.setTimeout(180000);
- const ctx=await browser.newContext({baseURL:'http://127.0.0.1:4173',viewport:{width:1440,height:900},recordVideo:{dir:info.outputDir,size:{width:1440,height:900}}});
+ test.setTimeout(240000);
+ const ctx=await browser.newContext({baseURL:'http://127.0.0.1:4173',viewport:{width:1440,height:900},locale:'pt-BR',timezoneId:'America/Sao_Paulo',recordVideo:{dir:info.outputDir,size:{width:1440,height:900}}});
  await attachBackend(ctx);
- const page=await ctx.newPage();page.setDefaultTimeout(8000);page.setDefaultNavigationTimeout(15000);
+ await ctx.addInitScript(()=>{
+  try{localStorage.setItem('artisys.frota.perfil','munck')}catch{}
+  // Cursor visível na gravação: o vídeo do navegador não mostra o ponteiro do sistema.
+  addEventListener('DOMContentLoaded',()=>{const c=document.createElement('div');c.setAttribute('aria-hidden','true');c.style.cssText='position:fixed;z-index:2147483647;left:-40px;top:-40px;width:24px;height:24px;margin:-12px 0 0 -12px;border-radius:50%;background:rgba(31,111,139,.28);border:2.5px solid #1f6f8b;pointer-events:none;transition:transform .12s ease';document.body.appendChild(c);addEventListener('mousemove',e=>{c.style.left=e.clientX+'px';c.style.top=e.clientY+'px'},true);addEventListener('mousedown',()=>{c.style.transform='scale(.55)'},true);addEventListener('mouseup',()=>{c.style.transform='scale(1)'},true)});
+ });
+ const page=await ctx.newPage();page.setDefaultTimeout(10000);page.setDefaultNavigationTimeout(15000);
+ const t0=Date.now(),scenes=[];let cur=null;
+ const at=()=>(Date.now()-t0)/1000;
+ const begin=caption=>{cur={start:at(),caption};console.log('[cena] '+caption)};
+ const finish=()=>{cur.end=at();scenes.push(cur);cur=null};
  const pause=ms=>page.waitForTimeout(ms);
+ const point=async loc=>{await loc.scrollIntoViewIfNeeded();const b=await loc.boundingBox();if(b)await page.mouse.move(b.x+b.width/2,b.y+b.height/2,{steps:20});await pause(200)};
+ const click=async loc=>{await point(loc);await loc.click()};
+ const go=async id=>{const nav=page.getByTestId('nav-'+id);await click(nav);await expect(nav).toHaveClass(/on/);await expect(page.locator('main h1')).toBeVisible();await pause(500)};
+ const save=async(button,filename)=>{const event=page.waitForEvent('download',{timeout:15000});await button.click();const item=await event;await item.saveAs(info.outputPath(filename));console.log('[exportação] '+filename)};
  const video=page.video();
  try{
  await page.goto('/');
  await page.getByTestId('username').fill('gestor');
  await page.getByTestId('password').fill('frota-qa-film-2026');
  await page.getByTestId('auth-submit').click();
- const go=async(id,ms=1700)=>{console.log('[gravar] '+id);const nav=page.getByTestId('nav-'+id);await nav.click();await expect(nav).toHaveClass(/on/);await expect(page.locator('main h1')).toBeVisible();await pause(ms);};
- const save=async(button,filename)=>{const event=page.waitForEvent('download',{timeout:15000});await button.click();const item=await event;await item.saveAs(info.outputPath(filename));console.log('[exportação] '+filename);};
- await go('tracking',1800);
+ await expect(page.getByTestId('nav-freights')).toHaveCount(0);
+ // Preparação fora do vídeo final: mapa offline carregado antes da cena.
+ await go('tracking');
  await expect(page.getByText('Servidor conectado',{exact:true})).toBeVisible();
- for(const v of vehicles)await expect(page.getByRole('button',{name:v.plate,exact:true})).toBeVisible();
- await expect(page.getByRole('cell',{name:'Em movimento',exact:true}).first()).toBeVisible();
- await expect(page.getByRole('cell',{name:'Parado',exact:true})).toBeVisible();
  const mapPath='qa-artifacts/film-map/ribeirao-preto.pmtiles';
- await access(mapPath);await page.getByText('Mapa offline (.pmtiles)',{exact:true}).click();await page.getByLabel('Selecionar mapa local').setInputFiles(mapPath);await expect(page.getByText('Mapa offline (.pmtiles) · configurado',{exact:true})).toBeVisible();await expect(page.locator('.maplibregl-canvas')).toBeVisible();await pause(2500);
+ await access(mapPath);await page.getByText('Mapa offline (.pmtiles)',{exact:true}).click();await page.getByLabel('Selecionar mapa local').setInputFiles(mapPath);
+ await expect(page.getByText('Mapa offline (.pmtiles) · configurado',{exact:true})).toBeVisible();await expect(page.locator('.maplibregl-canvas')).toBeVisible();
  await page.getByText('Mapa offline (.pmtiles) · configurado',{exact:true}).click();
- await page.getByRole('button',{name:'Mapa em tela cheia',exact:true}).click();await expect(page.locator('.map-expanded')).toBeVisible();await page.getByRole('button',{name:'Centralizar posições',exact:true}).click();await pause(8000);
- await page.getByRole('button',{name:'Sair da tela cheia',exact:true}).click();
- await page.getByRole('button',{name:vehicles[0].plate,exact:true}).scrollIntoViewIfNeeded();await pause(2200);
- await page.getByRole('button',{name:vehicles[0].plate,exact:true}).click();
+ const places=await page.locator('.place-cell b').allInnerTexts();console.log('[GPS] localização exibida:',places.join(' | '));
+ expect(places.some(t=>t&&t!=='Local sem nome')).toBeTruthy();
+
+ await go('overview');await expect(page.getByTestId('action-maintenanceDue')).toContainText('1');
+ await page.mouse.move(700,300);await pause(800);
+ begin('Tudo o que precisa de atenção hoje, em uma tela');
+ await pause(1200);await point(page.getByTestId('action-maintenanceDue'));await pause(2200);await point(page.getByTestId('action-commercialBalanceMinor'));await pause(2000);
+ finish();
+
+ await go('tracking');await page.locator('main h1').scrollIntoViewIfNeeded();
+ begin('Onde cada caminhão está, com o endereço e não a coordenada');
+ await point(page.locator('.place-cell').first());await pause(3200);
+ await click(page.getByRole('button',{name:'Mapa em tela cheia',exact:true}));await expect(page.locator('.map-expanded')).toBeVisible();
+ await click(page.getByRole('button',{name:'Centralizar posições',exact:true}));await pause(4500);
+ await click(page.getByRole('button',{name:'Sair da tela cheia',exact:true}));
+ finish();
+
+ begin('Histórico de trajetos e paradas, com o km rodado');
+ await click(page.getByRole('button',{name:vehicles[0].plate,exact:true}));
  const local=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
  await page.getByLabel('Até',{exact:true}).fill(local(new Date(Date.now()+120000)));
- await page.getByRole('button',{name:'Consultar trajeto',exact:true}).click();
+ await click(page.getByRole('button',{name:'Consultar trajeto',exact:true}));
  await expect(page.getByText(/\d+ posições ·/)).toBeVisible({timeout:15000});
- console.log('[GPS] histórico na interface:',await page.getByText(/\d+ posições ·/).innerText());
- await page.getByText(/\d+ posições ·/).scrollIntoViewIfNeeded();await pause(1800);
- await page.getByRole('button',{name:'Reproduzir',exact:true}).click();
- await page.getByRole('button',{name:'Mapa em tela cheia',exact:true}).click();await expect(page.locator('.map-expanded')).toBeVisible();await page.getByRole('button',{name:'Centralizar posições',exact:true}).click();await pause(5500);
- await page.getByRole('button',{name:'Sair da tela cheia',exact:true}).click();
- await expect(page.getByText('Mapa base indisponível. As posições continuam na tabela.',{exact:true})).toHaveCount(0);
- await expect(page.getByText('WebGL não disponível. Consulte as coordenadas na tabela.',{exact:true})).toHaveCount(0);
- 
+ await point(page.getByText(/\d+ posições ·/));await pause(2600);
+ await click(page.getByRole('button',{name:'Reproduzir',exact:true}));
+ await click(page.getByRole('button',{name:'Mapa em tela cheia',exact:true}));await click(page.getByRole('button',{name:'Centralizar posições',exact:true}));await pause(4200);
+ await click(page.getByRole('button',{name:'Sair da tela cheia',exact:true}));
+ finish();
  if(gpsError)throw gpsError;
- console.log('[GPS] navegação, mapa e histórico validados');
- await go('fleet',1300);
- await page.getByRole('button',{name:'Ver detalhes de MUNCK-01'}).click();
+
+ await go('fleet');
+ begin('A ficha de cada caminhão: resultado, consumo e custo por km');
+ await click(page.getByRole('button',{name:'Ver detalhes de MUNCK-03'}));
  const ficha=page.getByRole('region',{name:'Ficha do veículo'});
- await expect(ficha.getByRole('img',{name:'Foto de RTA4C21'})).toBeVisible();await ficha.scrollIntoViewIfNeeded();await pause(2400);
- for(const name of ['Comparativos','Patrimônio','Exportações']){
-  console.log('[ficha] '+name);await ficha.getByRole('tab',{name,exact:true}).click();await pause(1100);
- }
- await save(ficha.getByRole('button',{name:'PDF executivo',exact:true}),'Ficha-MUNCK-01.pdf');
- await save(ficha.getByRole('button',{name:'Excel analítico',exact:true}),'Ficha-MUNCK-01.xlsx');
- for(const id of ['preventive-plans','service-orders','finance','analytics'])await go(id,1250);
+ await expect(ficha.getByRole('img',{name:'Foto de FTR9D84'})).toBeVisible();await ficha.scrollIntoViewIfNeeded();await pause(3200);
+ await click(ficha.getByRole('tab',{name:'Revisões',exact:true}));await pause(2600);
+ finish();
+
+ await go('preventive-plans');
+ begin('Troca de óleo avisada pelo km, antes de vencer');
+ await point(page.locator('tbody tr').filter({hasText:'MUNCK-03'}).first());await pause(3600);
+ finish();
+
+ await go('service-orders');
+ begin('Orçamento por hora, diária ou km, calculado na hora');
+ await click(page.getByRole('button',{name:'Novo serviço',exact:true}).first());
+ const d=page.getByRole('dialog');
+ await d.getByTestId('field-customerId').selectOption('CLI-1');await d.getByTestId('field-assetId').selectOption('MUNCK-02');await d.getByTestId('field-billingMode').selectOption('hour');
+ await d.getByRole('textbox',{name:/^Serviço/}).pressSequentially('Içamento de caixa d’água',{delay:35});
+ await d.getByTestId('field-rateMinor').pressSequentially('380',{delay:90});
+ await d.getByTestId('field-estimatedUnits').pressSequentially('6',{delay:90});
+ await point(d.locator('.live-total'));await pause(2600);
+ await click(page.getByRole('button',{name:'Fechar formulário'}));
+ finish();
+
+ await go('fleet-import');
+ begin('As planilhas que você já usa entram no sistema sem redigitar');
+ await page.getByLabel(/O que você vai importar/).selectOption('fuelings');
+ await page.getByLabel(/De qual caminhão é esta planilha/).selectOption('MUNCK-02');
+ await page.locator('.drop-zone input[type=file]').setInputFiles({name:'CONTROLE DE COMBUSTIVEL - MUNCK 02.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:await planilhaCombustivel()});
+ await expect(page.locator('.import-summary')).toContainText('3 abas');
+ await point(page.locator('.import-summary'));await pause(2800);
+ await click(page.getByRole('button',{name:'Conferir linhas'}));await pause(2600);
+ finish();
+
+ await go('receivables');
+ begin('Quanto cada cliente deve e quando vence');
+ await point(page.locator('tbody tr').first());await pause(3400);
+ finish();
+
+ await go('overview');
+ const result=page.getByText('Resultado do mês por caminhão',{exact:true});
+ await result.scrollIntoViewIfNeeded();
+ begin('E o resultado do mês de cada caminhão');
+ await point(result);await pause(3800);
+ finish();
+
+ // Exportações conferidas pelo workflow; ficam fora do vídeo final.
+ await go('fleet');
+ await page.getByRole('button',{name:'Ver detalhes de MUNCK-01'}).click();
+ const f1=page.getByRole('region',{name:'Ficha do veículo'});
+ await f1.getByRole('tab',{name:'Exportações',exact:true}).click();
+ await save(f1.getByRole('button',{name:'PDF executivo',exact:true}),'Ficha-MUNCK-01.pdf');
+ await save(f1.getByRole('button',{name:'Excel analítico',exact:true}),'Ficha-MUNCK-01.xlsx');
  await go('reports');
  const reports=page.getByRole('region',{name:'Central de relatórios'});
  const catalog=reports.getByLabel('Tipo de relatório');
  for(const type of ['vehicle-profit','financial-detail','maintenance-history','fuel-consumption','commercial-margin']){
   await catalog.selectOption(type);
   await reports.getByRole('button',{name:'Gerar prévia',exact:true}).click();
-  await expect(reports.locator('.reporting-preview')).toBeVisible();await pause(250);
+  await expect(reports.locator('.reporting-preview')).toBeVisible();
   await save(reports.getByRole('button',{name:'Baixar PDF',exact:true}),type+'.pdf');
   await save(reports.getByRole('button',{name:'Baixar XLSX',exact:true}),type+'.xlsx');
  }
  await reports.getByRole('button',{name:'Emissão de fichas',exact:true}).click();
  await save(reports.getByRole('button',{name:'PDF executivo',exact:true}),'Frota-consolidada.pdf');
  await save(reports.getByRole('button',{name:'Excel analítico',exact:true}),'Frota-consolidada.xlsx');
- await pause(1000);
- await writeFile(info.outputPath('CREDITOS.txt'),'Dados fictícios e fotografias de referência, redimensionadas.\\n'+vehicles.map(v=>v.credit+' — '+v.source).join('\\n')+'\\nhttps://creativecommons.org/licenses/by-sa/4.0/\\nhttps://creativecommons.org/publicdomain/zero/1.0/');
+ await writeFile(info.outputPath('cenas.json'),JSON.stringify(scenes,null,1));
+ await writeFile(info.outputPath('CREDITOS.txt'),'Dados fictícios e fotografias de referência, redimensionadas.\n'+vehicles.map(v=>v.credit+' — '+v.source).join('\n')+'\nhttps://creativecommons.org/licenses/by-sa/4.0/\nhttps://creativecommons.org/publicdomain/zero/1.0/');
  }finally{await ctx.close();}
  await video.saveAs(info.outputPath('ArtiSys-Frota-Completo.webm'));
 });

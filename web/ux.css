@@ -68,3 +68,6 @@
 .drop-zone input[type=file]{font:500 13px Inter,system-ui,sans-serif}
 
 .vehicle-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:8px 0 14px;margin-bottom:14px;border-bottom:1px solid #dce6eb}.vehicle-tabs button{border:1px solid #dce6eb;border-radius:8px;background:#f6f9fb;color:#3b5363;padding:9px 12px;font:600 13px Inter,system-ui,sans-serif;cursor:pointer}.vehicle-tabs button.active{background:#17324d;border-color:#17324d;color:#fff}.vehicle-tabs button:focus-visible{outline:2px solid #1f6f8b;outline-offset:2px}.vehicle-sheet [role=tabpanel]>.secondary{margin-top:12px}.vehicle-sheet .section-header{margin-bottom:12px}.vehicle-sheet .caution{color:#b8372c}
+
+/* Localização no rastreamento: endereço em destaque, coordenada discreta */
+.place-cell{display:grid;gap:2px}.place-cell b{font-weight:650;color:#172b3a}.place-cell small{color:#7b8f9c;font-size:11px}

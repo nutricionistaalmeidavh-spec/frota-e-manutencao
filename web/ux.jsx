@@ -56,9 +56,9 @@ const n=v=>Number(v||0);
 export function greeting(date=new Date()){const h=date.getHours();return h<12?'Bom dia':h<18?'Boa tarde':'Boa noite'}
 export function overviewActions(cards={},profile='completo',tracking=null){
  const list=[
-  {key:'maintenanceDue',go:'preventive-plans',label:'Manutenções vencidas',value:n(cards.maintenanceDue),tone:n(cards.maintenanceDue)>0?'danger':'good',
+  {key:'maintenanceDue',go:'preventive-plans',label:'Manutenções vencidas',value:n(cards.maintenanceDue),tone:n(cards.maintenanceDue)>0?'danger':n(cards.maintenanceUpcoming)>0?'warn':'good',
    help:'Planos preventivos cujo km, horímetro ou prazo já passou do limite.',
-   text:n(cards.maintenanceDue)>0?'Abra os planos e gere a ordem de serviço.':'Nenhuma revisão vencida.',cta:'Ver planos'},
+   text:n(cards.maintenanceDue)>0?'Abra os planos e gere a ordem de serviço.':n(cards.maintenanceUpcoming)>0?n(cards.maintenanceUpcoming)+(n(cards.maintenanceUpcoming)===1?' revisão próxima':' revisões próximas')+' do vencimento.':'Nenhuma revisão vencida.',cta:'Ver planos'},
   {key:'openWorkOrders',go:'work-orders',label:'Manutenções em aberto',value:n(cards.openWorkOrders),tone:n(cards.openWorkOrders)>0?'warn':'good',
    help:'Ordens de manutenção abertas, autorizadas ou em execução.',
    text:n(cards.openWorkOrders)>0?'Acompanhe até a conclusão para lançar o custo.':'Nenhuma manutenção pendente.',cta:'Ver manutenções'},
