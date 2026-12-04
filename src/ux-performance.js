@@ -1,0 +1,29 @@
+export const normalizeSearch=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR').trim();
+export function searchRows(rows,query){const terms=normalizeSearch(query).split(/\s+/).filter(Boolean);if(!terms.length)return rows;return rows.filter(r=>{const p=r.payload??r;const value=normalizeSearch(JSON.stringify(p,(_k,v)=>typeof v==='string'&&v.startsWith('data:image/')?'':v));return terms.every(t=>value.includes(t))})}
+export function pageOptions({limit=50,offset=0,search=''}={}){return {limit:Math.min(100,Math.max(1,Math.floor(Number(limit)||50))),offset:Math.max(0,Math.min(Number.MAX_SAFE_INTEGER,Math.floor(Number(offset)||0))),search:normalizeSearch(search).slice(0,200)}}
+export function paginateRows(rows,page=1,size=50){const {limit}=pageOptions({limit:size});const total=rows.length,pages=Math.max(1,Math.ceil(total/limit)),current=Math.min(pages,Math.max(1,Math.floor(Number(page)||1)));return {rows:rows.slice((current-1)*limit,current*limit),total,pages,page:current,limit}}
+export const PAGED_COLLECTIONS=Object.freeze({fuelings:'fleet.fuelings',tires:'fleet.tires',documents:'fleet.documents',drivers:'fleet.drivers',suppliers:'fleet.suppliers',customers:'commercial.customers','service-team':'commercial.people','work-orders':'maintenance.work-orders',checklists:'fleet-maintenance.checklists','freight-routes':'freight.routes','freight-contracts':'freight.contracts'});
+export function lookupDependencies(screen,action){
+ if(screen==='fleet-import')return ['fleet'];
+ if(screen==='freights'&&action==='create')return ['freight-routes','freight-contracts'];
+ if(screen==='freights'&&action==='dispatch')return ['fleet','drivers'];
+ if(screen==='service-orders'&&action==='create')return ['fleet','customers','equipment','service-team'];
+ if(screen==='equipment-plans'&&action==='save')return ['equipment'];
+ if(screen==='work-orders'&&action==='create')return ['fleet','preventive-plans'];
+ if(screen==='fuelings'&&action==='create')return ['fleet','suppliers','drivers'];
+ if((['equipment','preventive-plans','documents','checklists'].includes(screen)&&['save','create'].includes(action))||screen==='tires'&&action==='install'||screen==='finance'&&action==='addExpense')return ['fleet'];
+ return [];
+}
+export function buildAlerts({documents=[],plans=[],vehicles=[],drivers=[],people=[],equipment=[],receivables=[],freightReceivables=[],payables=[],canFinance=false,now=new Date().toISOString()}={}){
+ const current=Date.parse(now),groups=new Map();
+ const add=(screen,severity,label,reference)=>{const key=screen+':'+severity+':'+label,group=groups.get(key)??{id:key,screen,severity,label,count:0,examples:[]};group.count++;if(group.examples.length<3&&reference)group.examples.push(String(reference));groups.set(key,group)};
+ const due=(date,screen,label,ref)=>{const delta=Date.parse(date)-current;if(!Number.isFinite(delta))return;if(delta<0)add(screen,'critical',label+' vencido(a)',ref);else if(delta<=30*86400000)add(screen,'warning',label+' próximo(a) do vencimento',ref)};
+ documents.forEach(p=>due(p.expiresAt,'documents','Documento',p.assetId+' · '+p.id));
+ plans.forEach(r=>{if(r.due?.due)add('preventive-plans','critical','Preventiva pendente',r.payload?.assetId+' · '+r.payload?.name)});
+ vehicles.forEach(v=>{if(v.state==='blocked'&&!v.reasons?.includes('Veículo arquivado'))add('field','critical','Veículo bloqueado',v.plate??v.assetId)});
+ drivers.filter(p=>p.status!=='inactive').forEach(p=>due(p.licenseExpiresAt,'drivers','CNH',p.partyId));
+ people.filter(p=>p.active!==false).forEach(p=>due(p.qualificationExpiresAt,'service-team','Qualificação',p.name));
+ equipment.forEach(p=>{if(p.inspectionStatus==='blocked'||!p.inspectionDue)add('equipment','critical','Inspeção bloqueada ou ausente',p.name);else due(p.inspectionDue,'equipment','Inspeção',p.name)});
+ if(canFinance)for(const [list,screen,label] of [[receivables,'receivables','Recebimento de serviço'],[freightReceivables,'freight-receivables','Recebimento de frete'],[payables,'payables','Pagamento']])for(const p of list)if(p.balanceMinor>0)due(p.dueDate,screen,label,p.id);
+ return [...groups.values()].sort((a,b)=>Number(b.severity==='critical')-Number(a.severity==='critical')||b.count-a.count||a.label.localeCompare(b.label,'pt-BR'));
+}
