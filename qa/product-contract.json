@@ -153,9 +153,6 @@
       "save"
     ],
     "tracking": [
-      "configure",
-      "start",
-      "stop",
       "link",
       "revoke",
       "history",
