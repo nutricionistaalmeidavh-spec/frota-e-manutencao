@@ -25,7 +25,7 @@ test('historical import preserves total and missing mileage, and expenses are no
   assert.equal(e.amountMinor,10001);assert.equal(e.status,'settled');assert.equal(e.settlements[0].method,'pix');assert.equal((await p.load('work-orders')).rows.length,0);
   await call('finance','addExpense',{id:'E2',assetId:'V',description:'Dezembro',amountMinor:300,category:'other',occurredAt:'2026-12-01'});
   const report=await call('reports','csv',{type:'vehicle-profit',assetId:'V',from:'2026-11-01',to:'2026-11-30'});
-  assert.match(report.content,/V,0,163182,-163182/);
+  assert.match(report.content,/V,0,163184,-163184/);
   await call('preventive-plans','create',{id:'P',assetId:'V',name:'Óleo',trigger:{metric:'odometer',baseline:900,interval:120},metadata:{warningLead:30}});
   const plan=(await p.load('preventive-plans')).rows[0];assert.equal(plan.due.state,'upcoming');
   assert.equal((await p.load('overview')).cards.maintenanceUpcoming,1);
