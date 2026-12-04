@@ -41,7 +41,7 @@ export function getActionFields(screen,action,{selected=null,vehicles=[],drivers
  if(screen==='fleet'&&action==='save')return [
   f('assetId','Código interno','text',{required:true,readOnly:!!selected,placeholder:'Ex.: CAM-001'}),
   f('plate','Placa','text',{required:true,placeholder:'ABC1D23'}),
-  num('odometer','Quilometragem (km)'),num('hourmeter','Horímetro (h)')
+  f('manufacturer','Fabricante'),f('model','Modelo'),num('year','Ano'),f('renavam','RENAVAM'),num('odometer','Quilometragem (km)'),num('hourmeter','Horímetro (h)')
  ];
  if(screen==='readings'&&action==='save')return [num('odometer','Quilometragem atual (km)',{required:true}),num('hourmeter','Horímetro atual (h)',{required:true})];
  if(screen==='preventive-plans'&&['create','save'].includes(action))return [
@@ -157,7 +157,7 @@ export function getActionFields(screen,action,{selected=null,vehicles=[],drivers
  if(screen==='fuelings'&&action==='create')return [
   vehicle,
   choice('supplierPartyId','Fornecedor (opcional)',[{value:'',label:'Sem fornecedor'},...suppliers.map(v=>({value:v.partyId,label:v.name||v.partyId}))]),
-  num('liters','Litros',{required:true,min:0.001}),
+  choice('driverPartyId','Motorista (opcional)',[{value:'',label:'Sem motorista'},...drivers.map(d=>({value:d.partyId,label:d.name||d.partyId}))]),choice('fuelType','Combustível',[{value:'diesel',label:'Diesel'},{value:'diesel-s10',label:'Diesel S10'},{value:'gasoline',label:'Gasolina'},{value:'ethanol',label:'Etanol'},{value:'other',label:'Outro'}],{required:true}),choice('fullTank','Tanque cheio?',[{value:'no',label:'Não informado / parcial'},{value:'yes',label:'Sim'}]),f('receiptRef','Referência do comprovante'),num('liters','Litros',{required:true,min:0.001}),
   money('unitPriceMinor','Preço por litro (R$)',{required:true,min:0.01}),
   num('odometer','KM no abastecimento',{required:true}),
   f('occurredAt','Data do abastecimento','date',{required:true})
@@ -259,4 +259,4 @@ export function allowedActions(screen,selected=null,{backups=[]}={}){
  if(screen==='settings')return backups.length?['backup','restore']:['backup'];
  return [];
 }
-export const isDestructive=(screen,action)=>action==='remove'||action==='restore'||(['work-orders','freights'].includes(screen)&&action==='cancel');
+export const isDestructive=(screen,action)=>action==='remove'||action==='restore'||(['work-orders','freights','service-orders'].includes(screen)&&action==='cancel');
