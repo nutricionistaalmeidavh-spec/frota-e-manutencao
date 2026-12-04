@@ -22,7 +22,7 @@
 | Relatórios (`reports`) | `csv`, `issue`: custos por veículo, documentos, fretes, histórico de OS, abastecimentos/consumo e custo operacional |
 | Configurações (`settings`) | `backup`, `restore` |
 
-Total no contrato atual: **19 telas** e **37 ações de usuário**.
+Total no contrato atual: **26 telas** e **53 ações de usuário**.
 
 Viagens, fretes e despesas utilizam o **mesmo banco local**. Motoristas são `fleet.drivers` e despesas são `fleet-maintenance.finance`; não há coleções duplicadas.
 
@@ -34,3 +34,16 @@ Viagens, fretes e despesas utilizam o **mesmo banco local**. Motoristas são `fl
 - Motoristas (`fleet.drivers`), fornecedores (`fleet.suppliers`), pneus (`fleet.tires`) e documentos (`fleet.documents`) são os mesmos cadastros no desktop e PWA local.
 - Configurações e backup/restauração exigem privilégio `settings:admin` validado pelo backend.
 - Não existe serviço pago ou API externa obrigatória.
+
+## Expansão comercial
+| Tela | Ações |
+|---|---|
+| Clientes | save |
+| Operadores e ajudantes | save |
+| Equipamentos Munck | save, inspect |
+| Preventivas de equipamentos | save, perform |
+| OS comerciais | create, revise, authorize, start, attach, complete, cancel; PDF no cliente local |
+| Contas a receber | settle |
+| Importar planilhas | preview, apply |
+
+As receitas, custos diretos e baixas comerciais são derivados do registro único da OS; não duplicar custos já lançados como despesas de veículo. A agenda inclui manutenções, fretes e serviços. O importador não sobrescreve cadastros; manutenção histórica não movimenta estoque.
