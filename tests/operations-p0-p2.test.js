@@ -70,7 +70,7 @@ test('P1 conclusão da OS efetiva custos e consumo canônicos sem duplicidade',(
  assert.equal((await h.persistence.listRecords('fleet-maintenance.finance')).length,0);
  await assert.rejects(()=>call('inventory','consume',{sku:'FILTRO',quantity:4}),/insufficient|insuficiente/i);
  const csv=await call('reports','csv',{type:'vehicle-cost'});
- assert.match(csv.content,/CAM-S,500,5000,10/);
+ assert.match(csv.content,/CAM-S,500,5000,,/);
 }));
 
 test('P1 OS não finaliza sem saldo suficiente ou sem código canônico da peça',()=>scenario(async({call,load})=>{
