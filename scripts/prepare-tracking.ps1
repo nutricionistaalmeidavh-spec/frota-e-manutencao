@@ -1,3 +1,4 @@
+function Sha256([string]$Path) { $h=[Security.Cryptography.SHA256]::Create();$s=[IO.File]::OpenRead([IO.Path]::GetFullPath($Path));try{return ([BitConverter]::ToString($h.ComputeHash($s))).Replace('-','').ToLowerInvariant()}finally{$s.Dispose();$h.Dispose()} }
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $root = Join-Path $PSScriptRoot '..\vendor\tracking'
@@ -5,10 +6,10 @@ New-Item -ItemType Directory -Force $root | Out-Null
 function Fetch([string]$Name,[string]$Url,[string]$Hash) {
  if ($Hash -notmatch '^[0-9a-fA-F]{64}$') { throw "Invalid checksum for $Name" }
  $dest=Join-Path $root $Name
- if ((Test-Path $dest) -and ((Get-FileHash $dest -Algorithm SHA256).Hash -eq $Hash)) {return}
+ if ((Test-Path $dest) -and ((Sha256 $dest) -eq $Hash)) {return}
  $tmp="$dest.download"
  try { Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $tmp
- if ((Get-FileHash $tmp -Algorithm SHA256).Hash -ne $Hash) {throw "Checksum mismatch: $Name"}
+ if ((Sha256 $tmp) -ne $Hash) {throw "Checksum mismatch: $Name"}
  Move-Item $tmp $dest -Force
  } finally {Remove-Item $tmp -Force -ErrorAction SilentlyContinue}
 }
@@ -34,4 +35,4 @@ $licenses=@{
  'postgresql.txt'='https://raw.githubusercontent.com/postgres/postgres/REL_17_12/COPYRIGHT'
 }
 foreach ($name in $licenses.Keys) {Invoke-WebRequest -UseBasicParsing -Uri $licenses[$name] -OutFile (Join-Path $notices $name)}
-Get-ChildItem $root -File | Where-Object {$_.Name -ne 'SHA256SUMS.txt'} | Get-FileHash -Algorithm SHA256 | ForEach-Object {"$($_.Hash)  $([IO.Path]::GetFileName($_.Path))"} | Set-Content (Join-Path $root 'SHA256SUMS.txt') -Encoding ASCII
+Get-ChildItem $root -File | Where-Object {$_.Name -ne 'SHA256SUMS.txt'} | ForEach-Object {"$(Sha256 $_.FullName)  $($_.Name)"} | Set-Content (Join-Path $root 'SHA256SUMS.txt') -Encoding ASCII
