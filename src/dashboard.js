@@ -5,7 +5,7 @@ export function monthlyVehicleResults({vehicles=[],entries=[],now=new Date()}={}
  const year=Number(parts.find(p=>p.type==='year').value),month=Number(parts.find(p=>p.type==='month').value);
  const period=year+'-'+String(month).padStart(2,'0');
  const end=new Date(Date.UTC(year,month,0)).getUTCDate();
- const active=vehicles.filter(v=>!v.archivedAt),byId=new Map(active.map(v=>[v.assetId,v]));
+ const active=vehicles,byId=new Map(active.map(v=>[v.assetId,v]));
  return {period,rows:vehicleEconomics({vehicles:active,entries,from:period+'-01',to:period+'-'+end}).map(v=>({...v,plate:byId.get(v.assetId)?.plate??v.assetId}))};
 }
 export function trackingSummary(data){
