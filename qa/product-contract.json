@@ -22,6 +22,7 @@
   "screens": [
     "overview",
     "fleet",
+    "tracking",
     "readings",
     "fuelings",
     "tires",
@@ -150,6 +151,18 @@
     ],
     "service-team": [
       "save"
+    ],
+    "tracking": [
+      "configure",
+      "start",
+      "stop",
+      "link",
+      "revoke",
+      "history",
+      "export",
+      "geofence",
+      "associate",
+      "orderHistory"
     ]
   }
 }
