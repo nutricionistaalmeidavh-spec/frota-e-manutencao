@@ -7,7 +7,7 @@ export function reportFilter(input={}){
 export function financialDate(x){return x.occurredAt??x.metadata?.occurredAt??null}
 export function financeAsset(x){return x.allocation?.kind==='vehicle'?x.allocation.id:x.metadata?.vehicleAssetId??x.metadata?.assetId??null}
 export function warningLead(metric,interval,value){
- const fallback=Math.min(interval,metric==='calendar-days'?15:metric==='hourmeter'?20:500);
+ const fallback=Math.min(interval/10,metric==='calendar-days'?15:metric==='hourmeter'?20:500);
  if(value==null||value==='')return fallback;
  const n=Number(value);if(!Number.isFinite(n)||n<0||n>interval)throw Error('Antecedência deve ficar entre zero e o intervalo.');return n;
 }
