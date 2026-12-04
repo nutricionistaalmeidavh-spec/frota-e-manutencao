@@ -29,7 +29,7 @@ test('importação, orçamento, execução e recebimento comercial',async({page}
  const field=key=>page.getByTestId('field-'+key);
  await field('customerId').selectOption('C-E2E');
  await page.getByLabel('Veículo',{exact:false}).selectOption('V-E2E');
- await page.getByLabel(/^Serviço/).fill('Içamento de equipamento');
+ await page.getByRole('dialog').getByRole('textbox',{name:/^Serviço/}).fill('Içamento de equipamento');
  await field('address').fill('Rua de teste');
  await field('operator').fill('Operador de teste');
  await field('scheduledAt').fill('2026-12-05T10:00');
