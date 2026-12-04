@@ -118,8 +118,8 @@ if($Action -eq 'install'){
  StartTracking
  Write-Host 'Servicos instalados. Abra http://127.0.0.1:8082, crie administrador, desative registro publico e gere token de API.'
 }
-elseif($Action -eq 'start'){StartTracking;$t=Get-Service $tunnelService -ErrorAction SilentlyContinue;if($t -and $t.StartType -ne 'Disabled'){StartIfStopped $tunnelService}}
-elseif($Action -eq 'stop'){StopIfRunning $tunnelService;StopIfRunning $service;StopIfRunning $pgService}
+elseif($Action -eq 'start'){Set-Service $pgService -StartupType Automatic;Set-Service $service -StartupType Automatic;StartTracking;$t=Get-Service $tunnelService -ErrorAction SilentlyContinue;if($t -and $t.StartType -ne 'Disabled'){StartIfStopped $tunnelService}}
+elseif($Action -eq 'stop'){StopIfRunning $tunnelService;StopIfRunning $service;StopIfRunning $pgService;Set-Service $service -StartupType Manual;Set-Service $pgService -StartupType Manual;$t=Get-Service $tunnelService -ErrorAction SilentlyContinue;if($t -and $t.StartType -ne 'Disabled'){Set-Service $tunnelService -StartupType Manual}}
 elseif($Action -eq 'tunnel'){
  if(!(Get-Service $service -ErrorAction SilentlyContinue)){throw 'Instale o rastreamento primeiro.'}
  $secure=Read-Host 'Token do tunel dedicado (rota exclusiva http://127.0.0.1:5055)' -AsSecureString
