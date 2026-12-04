@@ -67,7 +67,7 @@ const columns={
  equipment:[['id','Código'],['assetId','Veículo'],['name','Equipamento'],['serialNumber','Série'],['hourmeter','Horas'],['inspectionStatus','Inspeção'],['inspectionDue','Próxima inspeção']],
  'service-orders':[['id','OS'],['customerId','Cliente'],['assetId','Veículo'],['description','Serviço'],['scheduledAt','Início previsto'],['status','Situação'],['priceMinor','Valor']],
  receivables:[['id','OS'],['customerId','Cliente'],['amountMinor','Valor'],['settledMinor','Recebido'],['balanceMinor','Saldo'],['marginMinor','Margem direta'],['dueDate','Vencimento']],
- fleet:[['assetId','Código'],['plate','Placa'],['manufacturer','Fabricante'],['model','Modelo'],['year','Ano'],['odometer','KM'],['hourmeter','Horas']],
+ fleet:[['assetId','Código'],['archivedAt','Arquivamento'],['plate','Placa'],['manufacturer','Fabricante'],['model','Modelo'],['year','Ano'],['odometer','KM'],['hourmeter','Horas']],
  readings:[['assetId','Código'],['plate','Placa'],['odometer','KM'],['hourmeter','Horas'],['lastReadingAt','Última leitura']],
  fuelings:[['id','Abastecimento'],['assetId','Veículo'],['driverPartyId','Motorista'],['fuelType','Combustível'],['liters','Litros'],['unitPriceMinor','R$/L'],['totalMinor','Total'],['odometer','KM'],['occurredAt','Data']],
  tires:[['id','Pneu'],['serialNumber','Série'],['assetId','Veículo'],['position','Posição'],['status','Situação']],
@@ -92,6 +92,7 @@ function formatValue(value,key){
  if(key==='fuelType')return ({diesel:'Diesel','diesel-s10':'Diesel S10',gasoline:'Gasolina',ethanol:'Etanol',other:'Outro'})[value]??'—';
  if(key==='direction')return value==='income'?'Receita':'Despesa';
  if(key==='next'&&typeof value==='string')return shortDate(value);
+ if(key==='archivedAt')return value?'Arquivado':'Ativo';
  if(key==='inspectionDue'||key==='qualificationExpiresAt')return shortDate(value);
  if(key==='role')return ({operator:'Operador',helper:'Ajudante',both:'Ambas'})[value]??value;
  if(key==='inspectionStatus')return ({ok:'Aprovado',attention:'Atenção',blocked:'Bloqueado'})[value]??'—';
@@ -177,7 +178,7 @@ function App(){
    backend.load({screenId:screen,auth}).then(d=>{if(active)setData(d)}).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setLoading(false)});
    return()=>{active=false};
  },[backend,auth,meta,screen,refresh]);
- useEffect(()=>{let active=true;if(!backend||!auth)return;backend.load({screenId:'fleet',auth}).then(d=>{if(active)setVehicles((d.rows??[]).map(unwrap))}).catch(()=>{});return()=>{active=false}},[backend,auth,refresh]);
+ useEffect(()=>{let active=true;if(!backend||!auth)return;backend.load({screenId:'fleet',auth}).then(d=>{if(active)setVehicles((d.rows??[]).map(unwrap).filter(v=>!v.archivedAt))}).catch(()=>{});return()=>{active=false}},[backend,auth,refresh]);
  useEffect(()=>{let active=true;if(!backend||!auth)return;
   for(const [id,setter] of [['drivers',setDrivers],['freight-routes',setRoutes],['freight-contracts',setContracts],['preventive-plans',setPlans],['suppliers',setSuppliers],['customers',setCustomers],['equipment',setEquipment],['service-team',setServiceTeam]]){
    backend.load({screenId:id,auth}).then(d=>{if(active)setter((d.rows??[]).map(unwrap))}).catch(()=>{});
@@ -190,14 +191,14 @@ function App(){
  const filtered=useMemo(()=>allRows.filter(r=>!search||JSON.stringify(unwrap(r)).toLocaleLowerCase('pt-BR').includes(search.toLocaleLowerCase('pt-BR'))),[allRows,search]);
  const selected=allRows.find(r=>recordId(r)===chosen)??null;
  const title=meta?.screens?.find(s=>s.id===screen)?.title??meta?.navigation?.find(n=>n.id===screen)?.label??'Visão Geral';
- const actions=allowedActions(screen,selected,{backups:data?.backups??[]});
+ const actions=allowedActions(screen,selected,{backups:data?.backups??[],roles:auth?.roles??[]});
  const actionFields=panel?getActionFields(screen,panel,{selected,vehicles,drivers,routes,contracts,plans,suppliers,customers,equipment,serviceTeam,backups:data?.backups??[]}):[];
  const sections=navSections.map(section=>({...section,items:section.items.filter(id=>meta?.navigation?.some(n=>n.id===id))}));
  const navigate=id=>{setScreen(id);setChosen(null);setPanel(null);setMessage(null);setError('');setSearch('');setMobileNav(false);requestAnimationFrame(()=>mainHeading.current?.focus())};
  async function submitPair(e){e.preventDefault();if(!backend||busy)return;setBusy(true);setError('');try{await backend.pair(pairCode);const s=await backend.authState();setHasUsers(s.hasUsers);setNeedsPairing(false);setPairCode('')}catch(e){setError(e.message)}finally{setBusy(false)}}
  async function authenticate(e){e.preventDefault();if(busy||!backend)return;setBusy(true);setError('');
   try{if(!hasUsers){await backend.bootstrap(credentials);setHasUsers(true)}
-   const session=await backend.login(credentials);setAuth({sessionId:session.session.id,token:session.token});
+   const session=await backend.login(credentials);setAuth({sessionId:session.session.id,token:session.token,roles:session.session.roles??[]});
   }catch(e){if(backend.paired&&!backend.paired())setNeedsPairing(true);setError(e.message)}finally{setBusy(false)}
  }
  async function logout(){if(!backend||!auth)return;try{await backend.logout(auth)}catch{}setAuth(null);setMeta(null);setData(null);setChosen(null);setPanel(null);setError('');setCredentials(c=>({...c,password:''}))}

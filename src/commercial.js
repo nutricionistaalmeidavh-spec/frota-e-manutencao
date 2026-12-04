@@ -130,8 +130,8 @@ export function createCommercialServices({persistence,fleet}){
    })),
    start:i=>serial(()=>mutate(i,async p=>{
     status(p,'authorized');await must(await fleet.vehicles.get(p.assetId),'Veículo');
-    if(p.equipmentId){const e=must(await equipment.get(p.equipmentId),'Equipamento').payload;if(e.inspectionStatus==='blocked')throw Error('Equipamento bloqueado pela inspeção.');}
-    for(const id of [p.operatorId,...(p.helperIds??[])].filter(Boolean)){const person=must(await people.get(id),'Integrante da equipe').payload;if(!person.active)throw Error('Integrante da equipe inativo.');}
+    if(p.equipmentId){const e=must(await equipment.get(p.equipmentId),'Equipamento').payload;if(e.inspectionStatus==='blocked')throw Error('Equipamento bloqueado pela inspeção.');if(!e.inspectionStatus||!e.inspectionDue||Date.parse(e.inspectionDue)<Date.now())throw Error('Inspeção do equipamento ausente ou vencida.');}
+    for(const id of [p.operatorId,...(p.helperIds??[])].filter(Boolean)){const person=must(await people.get(id),'Integrante da equipe').payload;if(!person.active)throw Error('Integrante da equipe inativo.');if(person.qualificationExpiresAt&&Date.parse(person.qualificationExpiresAt)<Date.now())throw Error('Qualificação do integrante vencida.');}
     if((await jobs.list()).some(r=>r.payload.id!==p.id&&r.payload.status==='in-progress'&&(r.payload.assetId===p.assetId||(r.payload.operatorId&&r.payload.operatorId===p.operatorId)||r.payload.operator.toLowerCase()===p.operator.toLowerCase()||[r.payload.operatorId,...(r.payload.helperIds??[])].filter(Boolean).some(id=>[p.operatorId,...(p.helperIds??[])].includes(id)))))throw Error('Veículo ou operador em atendimento.');
     return {...p,status:'in-progress',startedAt:new Date().toISOString()};
    })),

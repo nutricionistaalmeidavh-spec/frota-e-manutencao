@@ -51,7 +51,9 @@
     "overview": [],
     "fleet": [
       "save",
-      "remove"
+      "remove",
+      "purge",
+      "reactivate"
     ],
     "readings": [
       "save"

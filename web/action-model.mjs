@@ -1,7 +1,7 @@
 
 /* UI action contracts. These map to existing RPC action names; no second data store. */
 export const ACTION_LABELS = Object.freeze({
-  save:'Salvar',remove:'Excluir veículo',create:'Criar',addItem:'Adicionar item',
+  save:'Salvar',remove:'Arquivar veículo',purge:'Excluir definitivamente',reactivate:'Reativar veículo',create:'Criar',addItem:'Adicionar item',
   authorize:'Autorizar OS',start:'Iniciar OS',complete:'Concluir OS',cancel:'Cancelar OS',
   receive:'Entrada de estoque',consume:'Saída de estoque',reserve:'Reservar peças',
   release:'Liberar reserva',addExpense:'Registrar despesa',csv:'Exportar CSV',
@@ -40,6 +40,7 @@ export function getActionFields(screen,action,{selected=null,vehicles=[],drivers
  if(screen==='service-orders'&&action==='complete')return [num('workedHours','Horas trabalhadas',{required:true,min:0.01}),...(['day','km'].includes(selected?.payload?.billingMode)?[num('actualUnits','Quantidade faturável (diárias ou km)',{required:true,min:0.01})]:[]),money('actualCostMinor','Custo direto (R$)',{required:true}),f('dueDate','Vencimento','date',{required:true}),f('executionNotes','Relato de execução','textarea'),f('proofRef','Referência do comprovante')];
  if(screen==='service-orders'&&action==='cancel')return [f('reason','Motivo','textarea',{required:true})];
  if(screen==='receivables'&&action==='settle')return [money('amountMinor','Valor recebido (R$)',{required:true,min:0.01})];
+ if(screen==='fleet'&&action==='purge')return [f('confirmation','Digite o código do veículo para confirmar a exclusão definitiva','text',{required:true})];
  if(screen==='fleet'&&action==='save')return [
   f('assetId','Código interno','text',{required:true,readOnly:!!selected,placeholder:'Ex.: CAM-001'}),
   f('plate','Placa','text',{required:true,placeholder:'ABC1D23'}),
@@ -231,17 +232,17 @@ export function buildActionInput(screen,action,fields,draft,{selected=null,uuid=
  if(selected?.version!=null&&['save','remove','addItem','authorize','start','complete','cancel','dispatch','event','incident','tripExpense','install'].includes(action))
   payload.expectedVersion=selected.version;
  if(screen==='work-orders'&&action==='complete'&&!raw('meterReading'))delete payload.meterReading;
- if(screen==='fleet'&&action==='remove')return {id:existing.assetId,expectedVersion:selected.version};
+ if(screen==='fleet'&&['remove','purge','reactivate'].includes(action))return {...payload,id:existing.assetId,expectedVersion:selected.version};
  return payload;
 }
-export function allowedActions(screen,selected=null,{backups=[]}={}){
+export function allowedActions(screen,selected=null,{backups=[],roles=[]}={}){
  const p=selected?.payload??selected;
  if(screen==='equipment-plans')return p?['save','perform']:['save'];
  if(screen==='equipment')return p?['save','inspect']:['save'];
  if(['customers','service-team'].includes(screen))return ['save'];
  if(screen==='receivables')return p&&p.balanceMinor>0?['settle']:[];
  if(screen==='service-orders')return !p?['create']:['create',...(p.status==='draft'?['revise','authorize','cancel']:p.status==='authorized'?['start','cancel']:p.status==='in-progress'?['complete','cancel']:[])];
- if(screen==='fleet')return p?['save','remove']:['save'];
+ if(screen==='fleet')return p?['save',...(roles.includes('admin')||roles.includes('fleet-manager')?[p.archivedAt?'reactivate':'remove']:[]),...(roles.includes('admin')?['purge']:[])]:['save'];
  if(screen==='readings')return p?['save']:[];
  if(screen==='preventive-plans')return p?['create','save']:['create'];
  if(screen==='work-orders'){
@@ -263,4 +264,4 @@ export function allowedActions(screen,selected=null,{backups=[]}={}){
  if(screen==='settings')return backups.length?['backup','restore']:['backup'];
  return [];
 }
-export const isDestructive=(screen,action)=>action==='remove'||action==='restore'||(['work-orders','freights','service-orders'].includes(screen)&&action==='cancel');
+export const isDestructive=(screen,action)=>action==='purge'||action==='remove'||action==='restore'||(['work-orders','freights','service-orders'].includes(screen)&&action==='cancel');
