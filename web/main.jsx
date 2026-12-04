@@ -1,3 +1,4 @@
+import {CommercialEvidence} from './commercial-evidence.jsx';
 
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import{createRoot}from'react-dom/client';
@@ -277,6 +278,7 @@ function App(){
           <div><h4>Despesas lançadas</h4>{(unwrap(selected).expenses??[]).length?<ol>{unwrap(selected).expenses.map(x=><li key={x.id}>{x.description} — {brl(x.amountMinor)} ({x.category})</li>)}</ol>:<p>Nenhuma despesa lançada.</p>}</div>
          </div>
         </section>}
+        {screen==='service-orders'&&selected&&<CommercialEvidence key={recordId(selected)} backend={backend} auth={auth} record={selected} onChanged={async()=>{setData(await backend.load({screenId:screen,auth}));setRefresh(n=>n+1)}}/>}
         {screen==='work-orders'&&selected&&<p className="help-banner">As ações disponíveis seguem a etapa atual da OS. Para avançar, autorize, inicie e conclua a ordem conforme seu estado.</p>}
         {screen==='freights'&&<p className="help-banner">Use veículos e motoristas cadastrados. Despesas entram no financeiro canônico. O resultado é estimado sobre o valor contratado, não o recebido.</p>}
        {screen==='inventory'&&<div className="footer-actions">{['receive','consume','reserve','release'].map(a=><button key={a} type="button" className="secondary" onClick={()=>openAction(a)}>{ACTION_LABELS[a]}</button>)}</div>}
