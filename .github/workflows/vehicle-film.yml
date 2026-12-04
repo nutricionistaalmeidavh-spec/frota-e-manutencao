@@ -1,10 +1,15 @@
-name: Filme da Ficha do Veículo
+name: Demonstração completa da Frota
 on:
   pull_request:
     branches: [main]
     paths:
       - 'tests/e2e/vehicle-film.spec.mjs'
       - 'tooling/recover-film-photos.py'
+      - 'tooling/compose-film.py'
+      - 'qa/film-geocoder.yml'
+      - 'qa/film/**'
+      - 'src/tracking.js'
+      - 'web/**'
       - '.github/workflows/vehicle-film.yml'
   workflow_dispatch:
 permissions:
@@ -13,7 +18,7 @@ permissions:
 jobs:
   film:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,6 +26,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Iniciar Traccar e PostgreSQL isolados
+        timeout-minutes: 4
+        run: docker compose -f qa/tracking-compose.yml -f qa/film-geocoder.yml up -d
+      - name: Instalar conversor MP4
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
       - run: npm run build:web
@@ -29,14 +39,13 @@ jobs:
         continue-on-error: true
         with:
           github-token: ${{ github.token }}
-          run-id: 47403975394
-          name: ficha-veiculo-video
-          path: qa-artifacts/previous-film
+          run-id: 47406428970
+          name: ficha-veiculo-fotos
+          path: qa-artifacts/film-photos
       - name: Preparar e conferir fotografias locais
         timeout-minutes: 2
         run: |
           mkdir -p qa-artifacts/film-photos
-          python3 tooling/recover-film-photos.py qa-artifacts/previous-film qa-artifacts/film-photos
           photo() {
             local target="qa-artifacts/film-photos/$1.jpg"
             if [ ! -s "$target" ]; then
@@ -59,10 +68,37 @@ jobs:
               print(p.name, len(data), hashes[-1][:12])
           assert len(set(hashes)) == 3, 'Fotos duplicadas'
           PY
-      - name: Preparar banco e gravar fluxo real
+      - name: Preparar mapa offline de Ribeirão Preto
         timeout-minutes: 4
+        run: |
+          mkdir -p qa-artifacts/film-map
+          curl --fail --location --max-time 25 https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz -o /tmp/pmtiles.tar.gz
+          tar -xzf /tmp/pmtiles.tar.gz -C /tmp pmtiles
+          export PATH="/tmp:$PATH"
+          target=qa-artifacts/film-map/ribeirao-preto.pmtiles
+          # Daily builds expire. Probe the current UTC week before extracting.
+          for day in 1 2 3 4 5 6 7; do
+            source="https://build.protomaps.com/$(date -u -d "$day day ago" +%Y%m%d).pmtiles"
+            code=$(curl -sSL --max-time 8 --max-filesize 8192 --range 0-126 -o /dev/null -w '%{http_code}' "$source" || true)
+            if [ "$code" = 206 ]; then
+              echo "Build disponível: $source"
+              if timeout 65 node tooling/prepare-demo-map.mjs "$source" "$target"; then break; fi
+              rm -f "$target.partial" "$target"
+            fi
+          done
+          if [ ! -s "$target" ]; then
+            # Official Source Cooperative mirror of the open basemap.
+            timeout 70 pmtiles extract https://data.source.coop/protomaps/openstreetmap/tiles/v3.pmtiles "$target" --bbox=-47.89,-21.26,-47.73,-21.10 --maxzoom=14
+          fi
+          pmtiles verify "$target"
+          ls -lh "$target"
+      - name: Preparar banco e gravar fluxo real
+        timeout-minutes: 10
         env:
           FROTA_FILM: '1'
+          # Campos de data e o botão de arquivo seguem o idioma do processo do Chromium.
+          LANG: pt_BR.UTF-8
+          LANGUAGE: pt_BR:pt
         run: npx playwright test tests/e2e/vehicle-film.spec.mjs --workers=1
       - name: Publicar fotos preparadas
         if: always()
@@ -72,11 +108,92 @@ jobs:
           path: qa-artifacts/film-photos/
           retention-days: 14
           if-no-files-found: warn
+      - name: Converter MP4 e conferir arquivos exportados
+        run: |
+          mkdir -p qa-artifacts/entrega
+          video=$(find test-results -name ArtiSys-Frota-Completo.webm -print -quit)
+          test -n "$video"
+          scenes=$(find test-results -name cenas.json -print -quit)
+          test -n "$scenes"
+          python3 tooling/compose-film.py "$video" "$scenes" qa-artifacts/entrega/ArtiSys-Frota-Completo.mp4 \
+            --banner qa/film/artisys-banner.jpg \
+            --contato "ArtiSys Frota & Manutenção" \
+            --contato "WhatsApp (16) 98233-8805 · artisys.dev"
+          ffmpeg -hide_banner -loglevel error -y -i "$video" -c:v libx264 -preset fast -crf 23 -pix_fmt yuv420p -movflags +faststart qa-artifacts/entrega/ArtiSys-Frota-Gravacao-Bruta.mp4
+          find test-results -type f \( -name '*.pdf' -o -name '*.xlsx' -o -name 'CREDITOS.txt' \) -exec cp {} qa-artifacts/entrega/ \;
+          python3 - <<'PY'
+          import pathlib, zipfile
+          root = pathlib.Path('qa-artifacts/entrega')
+          pdfs=list(root.glob('*.pdf'))
+          excels=list(root.glob('*.xlsx'))
+          assert len(pdfs)==7 and len(excels)==7, (len(pdfs),len(excels))
+          for p in pdfs:
+              assert p.read_bytes().startswith(b'%PDF'), p
+          for p in excels:
+              with zipfile.ZipFile(p) as z:
+                  assert 'xl/workbook.xml' in z.namelist(), p
+          PY
+          ffprobe -v error -show_entries format=duration,size -of json qa-artifacts/entrega/ArtiSys-Frota-Completo.mp4
+      - name: Publicar MP4
+        uses: actions/upload-artifact@v4
+        with:
+          name: ArtiSys-Frota-Completo-MP4
+          path: qa-artifacts/entrega/ArtiSys-Frota-Completo.mp4
+          retention-days: 14
+          if-no-files-found: error
+      - name: Publicar PDFs
+        uses: actions/upload-artifact@v4
+        with:
+          name: Relatorios-PDF
+          path: qa-artifacts/entrega/*.pdf
+          retention-days: 14
+          if-no-files-found: error
+      - name: Publicar Excel
+        uses: actions/upload-artifact@v4
+        with:
+          name: Relatorios-Excel
+          path: qa-artifacts/entrega/*.xlsx
+          retention-days: 14
+          if-no-files-found: error
+      - name: Diagnóstico do geocodificador do Traccar
+        if: always()
+        run: |
+          curl -s -o /dev/null -w 'Nominatim a partir do runner: HTTP %{http_code}\n' --max-time 10 -A 'ArtiSys-Frota-QA/1.0' 'https://nominatim.openstreetmap.org/reverse?format=json&lat=-21.17&lon=-47.81' || true
+          docker compose -f qa/tracking-compose.yml -f qa/film-geocoder.yml logs traccar 2>/dev/null | grep -iE 'geocod|nominatim' | tail -15 || true
       - name: Publicar vídeo e créditos
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ficha-veiculo-video
+          name: frota-completo-evidencias
           path: test-results/
           retention-days: 14
           if-no-files-found: error
+      - name: Descartar servidor GPS de demonstração
+        if: always()
+        run: docker compose -f qa/tracking-compose.yml down -v --remove-orphans
+  entrega:
+    # Publica o MP4 final num branch próprio do repositório, para baixar sem a interface de artefatos.
+    needs: film
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ArtiSys-Frota-Completo-MP4
+          path: entrega
+      - name: Gravar no branch entrega/video-demo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q repo && cd repo
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git fetch -q --depth=1 origin entrega/video-demo 2>/dev/null; then git checkout -q -B entrega/video-demo FETCH_HEAD; else git checkout -q --orphan entrega/video-demo; fi
+          cp ../entrega/ArtiSys-Frota-Completo.mp4 .
+          printf 'Vídeo gerado pelo workflow "%s" a partir de %s (%s).\n' "$GITHUB_WORKFLOW" "$GITHUB_SHA" "$GITHUB_REF_NAME" > LEIAME.txt
+          git add ArtiSys-Frota-Completo.mp4 LEIAME.txt
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Vídeo da demonstração (${GITHUB_SHA::7})"
+          git push -q origin HEAD:entrega/video-demo

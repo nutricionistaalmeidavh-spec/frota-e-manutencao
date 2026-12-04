@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createTrackingService,positionView,trackingRange} from '../src/tracking.js';
+import {createTrackingService,positionView,trackingRange,placeOf} from '../src/tracking.js';
 import {createTraccarClient,validateTrackingConfig} from '../runtime/traccar-client.mjs';
 test('GPS position rejects invalid coordinates and converts knots without changing the odometer',()=>{
  assert.equal(positionView({id:1,deviceId:3,valid:false,latitude:0,longitude:0}),null);
@@ -53,4 +53,12 @@ test('Traccar 6.18.1 reports filter by explicit geofence event types, not SQL wi
  const range={from:'2026-12-04T10:00:00Z',to:'2026-12-04T11:00:00Z'};
  assert.deepEqual((await api.events(7,range)).map(e=>e.id),[1,2]);
  assert.deepEqual((await api.recentEvents([7,8],range)).map(e=>e.id),[1,2]);
+});
+
+test('localização legível: endereço do Traccar, senão a cerca que contém o ponto',()=>{
+ const base={valid:true,latitude:-21.17,longitude:-47.81,fixTime:new Date().toISOString(),deviceId:1,id:1};
+ assert.equal(placeOf(positionView({...base,address:'Av. Presidente Kennedy, Ribeirão Preto'}),[]),'Av. Presidente Kennedy, Ribeirão Preto');
+ const fence={payload:{name:'Obra Vale Verde',latitude:-21.1702,longitude:-47.8101,radius:300}};
+ assert.equal(placeOf(positionView(base),[fence]),'Obra Vale Verde');
+ assert.equal(placeOf(positionView({...base,latitude:-21.30}),[fence]),null);
 });

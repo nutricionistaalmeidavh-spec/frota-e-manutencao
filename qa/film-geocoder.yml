@@ -1,0 +1,11 @@
+# Somente para a gravação comercial: liga o geocodificador do Traccar para que as
+# posições cheguem com endereço. Os demais workflows continuam sem rede externa.
+# Se o serviço de endereços não responder, o sistema usa o nome da área cadastrada.
+services:
+  traccar:
+    environment:
+      GEOCODER_ENABLE: "true"
+      GEOCODER_TYPE: "nominatim"
+      GEOCODER_URL: "https://nominatim.openstreetmap.org/reverse"
+      GEOCODER_LANGUAGE: "pt-BR"
+      GEOCODER_REUSE_DISTANCE: "300"
