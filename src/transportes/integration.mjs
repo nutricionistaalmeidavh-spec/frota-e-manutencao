@@ -76,6 +76,7 @@ export function createTransportIntegration({persistence,fleet,finance}){
     if(input.expectedVersion!=null&&Number(input.expectedVersion)!==current.version)throw new Error('O frete foi atualizado. Reabra antes de lançar a despesa.');
     if(!['in-transit','completed'].includes(current.payload.status))throw new Error('Despesa de viagem exige um frete despachado.');
     const id=identity(input.expenseId);if(!id)throw new Error('Identificador da despesa obrigatório.');
+    if(/^(fuel:|maintenance:|commercial-income:|commercial-cost:|equipment-maintenance:)/.test(id))throw Error('Código reservado a lançamento automático.');
     if(await finance.get(id,{includeDeleted:true}))throw new Error('Despesa já existente. Não foi duplicada.');
     const amountMinor=Number(input.amountMinor);
     const entry=createFinancialEntry({id,direction:'expense',amountMinor,description:identity(input.description),allocation:{kind:'freight',id:current.payload.id},metadata:{freightId:current.payload.id,vehicleAssetId:current.payload.vehicleAssetId,category:identity(input.category),occurredAt:new Date().toISOString()}});
