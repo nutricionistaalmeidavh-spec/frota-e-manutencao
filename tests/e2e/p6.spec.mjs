@@ -24,7 +24,8 @@ test('despesas importadas e identidade da empresa em tela mobile',async({page},t
  await nav('finance');
  await expect(page.locator('tbody')).toContainText('Seguro');
  await page.getByLabel('De',{exact:true}).fill('2026-12-01');
- await expect(page.locator('tbody')).not.toContainText('Seguro');
+ await expect(page.getByRole('heading',{name:'Ainda não há registros nesta área'})).toBeVisible();
+ await expect(page.locator('tbody')).toHaveCount(0);
  await page.getByRole('button',{name:'Limpar filtros'}).click();
  await expect(page.locator('tbody')).toContainText('100,01');
  await page.screenshot({path:testInfo.outputPath('p6-finance-mobile.png'),fullPage:true});
