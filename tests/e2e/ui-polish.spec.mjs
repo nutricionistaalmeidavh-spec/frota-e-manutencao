@@ -29,3 +29,15 @@ test('small desktop starts compact and forms use accessible drawer',async({page}
  await page.keyboard.press('[');await expect(page.locator('#primary-navigation')).toHaveClass(/sidebar-compact/);
  await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);
 });
+
+test('company identity is not editable while initial settings data is pending',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});await page.goto('/');
+ await page.getByTestId('password').fill('qa-company-ui-password');await page.getByTestId('auth-submit').click();
+ await page.getByTestId('nav-settings').click();
+ const name=page.getByLabel('Nome da empresa');
+ await name.fill('Horizonte Munck');
+ await page.getByLabel('CPF/CNPJ').fill('123');
+ await expect(name).toHaveValue('Horizonte Munck');
+ await expect(page.getByRole('button',{name:'Salvar identidade'})).toBeEnabled();
+ await page.getByRole('button',{name:'Salvar identidade'}).click();await expect(page.getByText('Identidade salva.',{exact:true})).toBeVisible();
+});
