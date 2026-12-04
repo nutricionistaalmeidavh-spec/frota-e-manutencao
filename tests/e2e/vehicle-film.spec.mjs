@@ -7,7 +7,7 @@ import ExcelJS from 'exceljs';
 import {createStandaloneHost} from '../../runtime/host.mjs';
 import {createTraccarClient} from '../../runtime/traccar-client.mjs';
 import {sendDemoPosition,demoFrame} from '../../tooling/tracking-demo.mjs';
-test.use({viewport:{width:1440,height:900},video:'off',actionTimeout:8000,navigationTimeout:15000,locale:'pt-BR',timezoneId:'America/Sao_Paulo'});
+test.use({viewport:{width:1440,height:900},video:'off',actionTimeout:8000,navigationTimeout:15000,locale:'pt-BR',timezoneId:'America/Sao_Paulo',launchOptions:{args:['--lang=pt-BR']}});
 const vehicles=[
  {id:'MUNCK-01',plate:'RTA4C21',make:'Scania',model:'G Nextgen',year:'2021',km:'86420',hours:'2840',value:'468000',file:'https://upload.wikimedia.org/wikipedia/commons/0/0a/Scania_G_Nextgen_crane_truck_in_Sweden.jpg',credit:'DKjellby (CC0 1.0)',source:'https://commons.wikimedia.org/wiki/File:Scania_G_Nextgen_crane_truck_in_Sweden.jpg'},
  {id:'MUNCK-02',plate:'GHD7B63',make:'Mercedes-Benz',model:'Atego',year:'2004',km:'174560',hours:'5740',value:'295000',file:'https://upload.wikimedia.org/wikipedia/commons/e/e4/Mercedes-Benz_Atego_%28P1032721%29.jpg',credit:'Matti Blume (CC BY-SA 4.0)',source:'https://commons.wikimedia.org/wiki/File:Mercedes-Benz_Atego_(P1032721).jpg'},
@@ -58,9 +58,7 @@ async function startGPS(){
  console.log('[GPS] três dispositivos, histórico persistido:',historic.points.length);
  const point=demoFrame(15)[0];
  await call('geofence',{assetId:vehicles[0].id,name:'Portão da obra Vale Verde',latitude:point.latitude,longitude:point.longitude,radius:70});
- const area=(i,meters)=>{const v=demoFrame(0)[i];return {latitude:v.latitude,longitude:v.longitude+meters/(111320*Math.cos(v.latitude*Math.PI/180))};};
- for(const [i,name,meters] of [[0,'Obra Construtora Vale Verde · Distrito Industrial',500],[1,'Pátio Horizonte · Ipiranga',0],[2,'Metalúrgica Horizonte · Vila Tibério',-330]])
-  await call('geofence',{assetId:vehicles[i].id,name,...area(i,meters),radius:i===1?250:700});
+
  tick=12;let inflight=false;
  gpsTimer=setInterval(async()=>{if(inflight)return;inflight=true;try{await send(tick++,Date.now());}catch(e){gpsError=e;console.error('[GPS]',e.message);}finally{inflight=false;}},2200);
 }
@@ -267,7 +265,7 @@ test('gravar demonstração comercial e emitir relatórios',async({browser},info
  await d.getByTestId('field-customerId').selectOption('CLI-1');await d.getByTestId('field-assetId').selectOption('MUNCK-02');await d.getByTestId('field-billingMode').selectOption('hour');
  await d.getByRole('textbox',{name:/^Serviço/}).pressSequentially('Içamento de caixa d’água',{delay:35});
  await d.getByTestId('field-rateMinor').pressSequentially('380',{delay:90});
- await d.getByTestId('field-estimatedUnits').pressSequentially('6',{delay:90});
+ await d.getByTestId('field-estimatedUnits').fill('');await d.getByTestId('field-estimatedUnits').pressSequentially('6',{delay:90});
  await point(d.locator('.live-total'));await pause(2600);
  page.once('dialog',dialog=>dialog.accept());
  await click(page.getByRole('button',{name:'Fechar formulário'}));
@@ -291,9 +289,10 @@ test('gravar demonstração comercial e emitir relatórios',async({browser},info
 
  await go('overview');
  const result=page.getByText('Resultado do mês por caminhão',{exact:true});
- await result.scrollIntoViewIfNeeded();
+ await result.evaluate(el=>{const y=el.getBoundingClientRect().top+scrollY-110;scrollTo({top:y});document.scrollingElement.scrollTop=y;el.closest('main')?.scrollTo?.({top:y})});
+ await pause(400);
  begin('E o resultado do mês de cada caminhão');
- await point(result);await pause(3800);
+ const box=await result.boundingBox();if(box)await page.mouse.move(box.x+40,box.y+box.height+60,{steps:20});await pause(3800);
  finish();
 
  // Exportações conferidas pelo workflow; ficam fora do vídeo final.
