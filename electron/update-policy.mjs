@@ -1,4 +1,4 @@
-export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+export const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 export const PUBLIC_RELEASE_REPOSITORY = 'nutricionistaalmeidavh-spec/frota-e-manutencao';
 
 export function resolvePublicReleaseChannel(value = PUBLIC_RELEASE_REPOSITORY) {
