@@ -3,6 +3,7 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {FileSource,PMTiles,Protocol} from 'pmtiles';
 import './tracking.css';
+import {TRACKING_POLL_MS} from '../src/dashboard.js';
 import {QRCodeSVG} from 'qrcode.react';
 import {trackingPairingUrl} from '../src/tracking-pairing.js';
 const protocol=new Protocol();maplibregl.addProtocol('pmtiles',protocol.tile);
@@ -64,7 +65,7 @@ export function TrackingWorkspace({backend,auth,initial}){
  useEffect(()=>{mounted.current=true;let alive=true,timer;
   backend.validate(auth).then(s=>{if(alive)setAdmin(!!s?.user?.roles?.includes('admin'))}).catch(()=>{});
   backend.load({screenId:'service-orders',auth}).then(r=>{if(alive)setOrders(r.rows.map(x=>x.payload))}).catch(()=>{});
-  const poll=async()=>{if(!alive)return;if(!inflight.current){inflight.current=true;try{await refresh()}catch(e){if(alive)setError(e.message)}finally{inflight.current=false}}if(alive)timer=setTimeout(poll,10000)};
+  const poll=async()=>{if(!alive)return;if(!inflight.current){inflight.current=true;try{await refresh()}catch(e){if(alive)setError(e.message)}finally{inflight.current=false}}if(alive)timer=setTimeout(poll,TRACKING_POLL_MS)};
   poll();return()=>{alive=false;mounted.current=false;clearTimeout(timer)};
  },[backend,auth]);
  useEffect(()=>{if(!playing||!history?.points?.length)return;const id=setInterval(()=>setPlayback(v=>{if(v>=history.points.length-1){setPlaying(false);return v}return v+1}),400);return()=>clearInterval(id)},[playing,history]);
@@ -81,7 +82,7 @@ export function TrackingWorkspace({backend,auth,initial}){
  const chooseAsset=v=>{setAsset(v);setPair(null);setHistory(null);setPlayback(0);setPlaying(false);setOrderId('');setOrderFence('')};
  const serviceAction=action=>run(()=>control.service(auth,action));
  return <section className="content-panel tracking-workspace">
- <div className="section-header"><div><h2>Localização da frota</h2><p>Atualização a cada 10 segundos. O GPS não altera o hodômetro registrado.</p></div><span className={'tracking-status '+(status.online?'online':'')}>{status.online?'Servidor conectado':status.configured?'Servidor indisponível':'Rastreamento não configurado'}</span></div>
+ <div className="section-header"><div><h2>Localização da frota</h2><p>Atualização a cada 5 segundos. O GPS não altera o hodômetro registrado.</p></div><span className={'tracking-status '+(status.online?'online':'')}>{status.online?'Servidor conectado':status.configured?'Servidor indisponível':'Rastreamento não configurado'}</span></div>
  {error&&<div className="notice notice-error" role="alert">{error}</div>}{data?.error&&<p role="status">{data.error}</p>}{notice&&<div className="notice notice-success" role="status">{notice}</div>}
  {admin&&control&&<details className="tracking-settings" open={!status.configured?true:undefined}><summary>Configuração do rastreamento</summary><p>Instalação opcional. O banco operacional permanece local e o Traccar roda em serviço separado.</p>
  <div className="tracking-actions"><button className="secondary" disabled={busy} onClick={()=>serviceAction('install')}>Instalar serviços GPS</button><button className="secondary" disabled={busy} onClick={()=>serviceAction('start')}>Iniciar serviços</button><button className="secondary" disabled={busy} onClick={()=>{if(confirm('Interromper o recebimento de GPS?'))serviceAction('stop')}}>Parar serviços</button><button className="secondary" disabled={busy} onClick={()=>run(()=>control.panel(auth),{reload:false})}>Abrir painel Traccar local</button></div>
