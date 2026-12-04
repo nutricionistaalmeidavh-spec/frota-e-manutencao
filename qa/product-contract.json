@@ -95,7 +95,10 @@
       "emit",
       "download",
       "saveFavorite",
-      "removeFavorite"
+      "removeFavorite",
+      "dossier",
+      "saveDossier",
+      "emitDossier"
     ],
     "settings": [
       "backup",
