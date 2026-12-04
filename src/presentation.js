@@ -83,7 +83,7 @@ async function guard(screen,action,input){
  if(!assetId)return;
  const [maintenance,services,freights]=await Promise.all([orders.list(),persistence.listRecords('commercial.service-orders'),persistence.listRecords('freight.orders')]);
  const occupied=maintenance.some(r=>r.payload.assetId===assetId&&r.payload.status==='in-progress'&&!(screen==='work-orders'&&r.id===input.id))||services.some(r=>r.payload.assetId===assetId&&r.payload.status==='in-progress'&&!(screen==='service-orders'&&r.id===input.id))||freights.some(r=>r.payload.vehicleAssetId===assetId&&r.payload.status==='in-transit'&&!(screen==='freights'&&r.id===input.id));
- if(occupied)throw Error('Veículo indisponível: há manutenção, serviço externo ou frete em andamento.');
+ if(occupied)throw Error('Veículo indisponível: ocupado em manutenção, serviço externo ou outra viagem.');
 }
 return Object.freeze({...presentation,action(screen,action,input,context){
  const operation=writeQueue.then(async()=>{await guard(screen,action,input??{});return presentation.action(screen,action,input,context)});
