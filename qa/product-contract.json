@@ -42,6 +42,7 @@
     "receivables",
     "finance",
     "reports",
+    "fleet-import",
     "settings"
   ],
   "actions": {
@@ -133,6 +134,10 @@
     ],
     "receivables": [
       "settle"
+    ],
+    "fleet-import": [
+      "preview",
+      "apply"
     ]
   }
 }
