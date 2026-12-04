@@ -40,6 +40,10 @@ jobs:
       - name: Verify real GPS API, devices, history, fences and revocation
         timeout-minutes: 4
         run: node tooling/qa-tracking-real.mjs
+      - name: Diagnose persisted GPS events on failure
+        if: failure()
+        run: |
+          docker compose -f qa/tracking-compose.yml exec -T database psql -U artisys_tracking -d artisys_tracking -c 'SELECT type, deviceid, geofenceid, eventtime FROM tc_events ORDER BY id DESC LIMIT 30;' || true
       - name: Diagnose service status
         if: always()
         run: docker compose -f qa/tracking-compose.yml ps -a
