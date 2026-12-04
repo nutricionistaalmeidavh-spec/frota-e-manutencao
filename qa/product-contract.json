@@ -94,7 +94,8 @@
     ],
     "settings": [
       "backup",
-      "restore"
+      "restore",
+      "saveCompany"
     ],
     "freights": [
       "create",
