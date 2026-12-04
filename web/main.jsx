@@ -31,6 +31,10 @@ const shortDate=v=>{if(!v)return '—';const d=new Date(v);return Number.isNaN(d
 const brl=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(v??0)/100);
 const numeric=v=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:2}).format(Number(v??0));
 const screenHelp={
+ customers:'Cadastro dos clientes atendidos.',
+ equipment:'Controle dos equipamentos hidráulicos vinculados à frota.',
+ 'service-orders':'Organize serviços externos, operadores, horários e custos.',
+ receivables:'Controle os recebimentos das ordens comerciais concluídas.',
  overview:'Acompanhe os principais números, pendências e custos da operação.',
  fleet:'Consulte, cadastre e atualize os veículos e máquinas da frota.',
  readings:'Registre quilometragem e horímetro sem perder o histórico de versão do veículo.',
@@ -52,6 +56,10 @@ const screenHelp={
  settings:'Gerencie cópias de segurança locais com indicação do que será restaurado.'
 };
 const columns={
+ customers:[['id','Código'],['name','Cliente'],['taxId','CPF/CNPJ'],['phone','Telefone']],
+ equipment:[['id','Código'],['assetId','Veículo'],['name','Equipamento'],['serialNumber','Série'],['hourmeter','Horas'],['inspectionDue','Próxima inspeção']],
+ 'service-orders':[['id','OS'],['customerId','Cliente'],['assetId','Veículo'],['description','Serviço'],['scheduledAt','Início previsto'],['status','Situação'],['priceMinor','Valor']],
+ receivables:[['id','OS'],['customerId','Cliente'],['amountMinor','Valor'],['settledMinor','Recebido'],['balanceMinor','Saldo'],['marginMinor','Margem direta'],['dueDate','Vencimento']],
  fleet:[['assetId','Código'],['plate','Placa'],['odometer','KM'],['hourmeter','Horas']],
  readings:[['assetId','Código'],['plate','Placa'],['odometer','KM'],['hourmeter','Horas'],['lastReadingAt','Última leitura']],
  fuelings:[['id','Abastecimento'],['assetId','Veículo'],['liters','Litros'],['unitPriceMinor','R$/L'],['totalMinor','Total'],['odometer','KM'],['occurredAt','Data']],
@@ -73,6 +81,8 @@ const columns={
 };
 const columnValue=(row,key)=>key.split('.').reduce((o,k)=>o?.[k],key.startsWith('due.')?row:unwrap(row));
 function formatValue(value,key){
+ if(['scheduledAt','scheduledEnd'].includes(key)&&value)return new Date(value).toLocaleString('pt-BR');
+ if(key==='inspectionDue')return shortDate(value);
  if(key==='due.due')return value?'Vencida':'Em dia';
  if(key.includes('Minor'))return brl(value);
  if(['createdAt','issuedAt','dueDate','openedAt','lastReadingAt','licenseExpiresAt','departedAt','completedAt','occurredAt','expiresAt'].includes(key))return shortDate(value);
@@ -91,7 +101,8 @@ const navSections=[
  {name:'CONTROLE DA FROTA',items:['overview','fleet','readings','fuelings','tires','documents','suppliers']},
  {name:'MANUTENÇÃO',items:['preventive-plans','work-orders','schedule','inventory','checklists']},
  {name:'TRANSPORTES E FRETES',items:['freights','drivers','freight-routes','freight-contracts']},
- {name:'GESTÃO',items:['finance','reports','settings']}
+ {name:'SERVIÇOS EXTERNOS',items:['customers','equipment','service-orders']},
+ {name:'GESTÃO',items:['receivables','finance','reports','settings']}
 ];
 function actionTitle(screen,action,selected){
  if(screen==='fleet'&&action==='save')return selected?'Editar veículo':'Novo veículo';
@@ -261,7 +272,7 @@ function App(){
    {panel&&<div className="overlay" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)closePanel()}}><section className="form-panel" role="dialog" aria-modal="true" aria-labelledby="form-heading"><div className="form-head"><div><span className="eyebrow">ALTERAR DADOS</span><h2 id="form-heading">{actionTitle(screen,panel,selected)}</h2><p>{selected?'Registro: '+recordId(selected):'Preencha os campos e confirme a ação.'}</p></div><button className="close" aria-label="Fechar formulário" type="button" disabled={busy} onClick={closePanel}><Icon name="close" size={19}/></button></div>
     <form onSubmit={submitAction}><div className="field-grid">{actionFields.length? actionFields.map(field=><label key={field.key} className={field.type==='textarea'?'wide-field':''}><span>{field.label}{field.required?' *':''}</span>{field.type==='textarea'?<textarea rows={4} value={draft[field.key]??''} onChange={e=>setDraft(d=>({...d,[field.key]:e.target.value}))}/>:
        field.type==='select'?<select value={draft[field.key]??''} required={field.required} onChange={e=>setDraft(d=>({...d,[field.key]:e.target.value,...(field.key==='trigger.metric'?{'trigger.baseline':''}:{})}))}>{!field.options?.length&&<option value="">Nenhuma opção disponível</option>}{(field.options??[]).map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select>:
-       <input data-testid={'field-'+field.key.replaceAll('.','-')} type={field.type==='baseline'?(draft['trigger.metric']==='calendar-days'?'date':'number'):field.type==='money'||field.type==='number'?'number':field.type==='date'?'date':'text'} step={field.type==='money'?'0.01':field.type==='number'||field.type==='baseline'?'any':undefined} min={field.min} required={field.required} readOnly={field.readOnly} placeholder={field.placeholder} value={draft[field.key]??''} onChange={e=>setDraft(d=>({...d,[field.key]:e.target.value}))}/>
+       <input data-testid={'field-'+field.key.replaceAll('.','-')} type={field.type==='baseline'?(draft['trigger.metric']==='calendar-days'?'date':'number'):field.type==='money'||field.type==='number'?'number':field.type==='date'?'date':field.type==='datetime-local'?'datetime-local':'text'} step={field.type==='money'?'0.01':field.type==='number'||field.type==='baseline'?'any':undefined} min={field.min} required={field.required} readOnly={field.readOnly} placeholder={field.placeholder} value={draft[field.key]??''} onChange={e=>setDraft(d=>({...d,[field.key]:e.target.value}))}/>
        }</label>):<p className="wide-field">Esta operação não exige informações adicionais.</p>}</div>
        {isDestructive(screen,panel)&&<p className="destructive-note">A operação pode alterar dados existentes. Haverá uma confirmação antes de executar.</p>}
        {error&&<p className="error-text" role="alert">{error}</p>}
