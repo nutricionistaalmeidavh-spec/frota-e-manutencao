@@ -29,3 +29,23 @@ test('disabled account cannot use an existing session',()=>fixture(async(h,call)
  await h.persistence.putRecord('security-users:fleet-maintenance',u.id,{...u.payload,active:false},{expectedVersion:u.version});
  await assert.rejects(()=>call('fleet','save',{assetId:'V',plate:'AAA1A11'}),/authentication/i);
 }));
+test('only admin can permanently delete and archived vehicle cannot start new service',()=>fixture(async(h,call)=>{
+ await call('fleet','save',{assetId:'V',plate:'AAA1A11'});
+ await call('fleet','remove',{id:'V'});
+ await assert.rejects(()=>call('work-orders','create',{id:'M',assetId:'V',title:'Reparo'}),/arquivado/i);
+ await call('fleet','reactivate',{id:'V'});
+ assert.equal((await h.persistence.getRecord('fleet.vehicles','V')).payload.archivedAt,null);
+ const [u]=await h.persistence.listRecords('security-users:fleet-maintenance');
+ await h.persistence.putRecord('security-users:fleet-maintenance',u.id,{...u.payload,roles:['fleet-manager']},{expectedVersion:u.version});
+ await assert.rejects(()=>call('fleet','purge',{id:'V',confirmation:'V'}),/permission denied/i);
+}));
+test('expired equipment inspection blocks start',()=>fixture(async(h,call)=>{
+ await call('fleet','save',{assetId:'V',plate:'AAA1A11'});
+ await call('customers','save',{id:'C',name:'Cliente'});
+ await call('equipment','save',{id:'E',assetId:'V',name:'Munck',serialNumber:'S1'});
+ await call('service-orders','create',{id:'S',customerId:'C',assetId:'V',equipmentId:'E',description:'Içamento',address:'Obra',operator:'Operador',scheduledAt:new Date().toISOString(),priceMinor:10000});
+ await call('service-orders','authorize',{id:'S'});
+ await assert.rejects(()=>call('service-orders','start',{id:'S'}),/inspeção/i);
+ await call('equipment','inspect',{id:'E',result:'ok',performedAt:new Date(Date.now()-86400000*2).toISOString(),inspectionDue:new Date(Date.now()-86400000).toISOString(),inspector:'Responsável',notes:'Teste'});
+ await assert.rejects(()=>call('service-orders','start',{id:'S'}),/vencida/i);
+}));

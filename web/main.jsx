@@ -215,7 +215,7 @@ function App(){
  async function submitAction(event){event.preventDefault();if(busy||!panel)return;
   setError('');let input;
   try{input=buildActionInput(screen,panel,actionFields,draft,{selected})}catch(e){setError(e.message);return}
-  if(isDestructive(screen,panel)&&!window.confirm('Esta ação altera dados salvos. Deseja continuar?'))return;
+  if(isDestructive(screen,panel)&&!window.confirm(panel==='purge'?'A exclusão definitiva remove o cadastro e seu histórico de alterações da base ativa. Backups anteriores podem conter os dados. Continuar?':'Esta ação altera dados salvos. Deseja continuar?'))return;
   setBusy(true);const action=panel;
   try{
     const result=await backend.action({screenId:screen,action,input,auth});

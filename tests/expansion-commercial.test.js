@@ -12,6 +12,7 @@ test('OS comercial mantém equipamentos e recebíveis separados da manutenção'
  await call('fleet','save',{assetId:'CAM',plate:'ABC1D23',odometer:1000});
  await call('customers','save',{id:'C1',name:'Cliente'});
  await call('equipment','save',{id:'M1',assetId:'CAM',name:'Guindaste',serialNumber:'M123',hourmeter:10});
+ await call('equipment','inspect',{id:'M1',result:'ok',performedAt:new Date(Date.now()-86400000).toISOString(),inspectionDue:new Date(Date.now()+86400000*365).toISOString(),inspector:'Responsável',notes:'Inspeção aprovada'});
  await call('service-orders','create',{id:'S1',customerId:'C1',assetId:'CAM',equipmentId:'M1',description:'Içamento',address:'Obra',scheduledAt:'2026-12-05T10:00:00Z',operator:'Operador',priceMinor:50000});
  await call('service-orders','authorize',{id:'S1'});
  await call('service-orders','start',{id:'S1'});
