@@ -268,7 +268,9 @@ test('gravar demonstração comercial e emitir relatórios',async({browser},info
  await d.getByTestId('field-rateMinor').pressSequentially('380',{delay:90});
  await d.getByTestId('field-estimatedUnits').pressSequentially('6',{delay:90});
  await point(d.locator('.live-total'));await pause(2600);
+ page.once('dialog',dialog=>dialog.accept());
  await click(page.getByRole('button',{name:'Fechar formulário'}));
+ await expect(page.locator('.drawer-overlay')).toHaveCount(0);
  finish();
 
  await go('fleet-import');
