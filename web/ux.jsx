@@ -54,7 +54,7 @@ export function ProfileSwitch({profile,onChange}){
 const brl=v=>(Number(v||0)/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const n=v=>Number(v||0);
 export function greeting(date=new Date()){const h=date.getHours();return h<12?'Bom dia':h<18?'Boa tarde':'Boa noite'}
-export function overviewActions(cards={},profile='completo'){
+export function overviewActions(cards={},profile='completo',tracking=null){
  const list=[
   {key:'maintenanceDue',go:'preventive-plans',label:'Manutenções vencidas',value:n(cards.maintenanceDue),tone:n(cards.maintenanceDue)>0?'danger':'good',
    help:'Planos preventivos cujo km, horímetro ou prazo já passou do limite.',
@@ -69,10 +69,11 @@ export function overviewActions(cards={},profile='completo'){
    help:'Licenciamento, seguro e outros documentos com validade já expirada.',
    text:n(cards.expiringDocuments)>0?n(cards.expiringDocuments)+' a vencer em breve.':'Nenhum vencimento próximo.',cta:'Ver documentos'}
  ];
+ if(tracking)list.push({key:'trackingOffline',go:'tracking',label:'Caminhões sem sinal',value:tracking.count??'—',tone:tracking.count==null?'info':tracking.count>0?'danger':'good',help:'Dispositivos vinculados ativos sem GPS recente ou ausentes. Servidor indisponível não equivale a zero.',text:tracking.label,cta:'Ver rastreamento'});
  return list.filter(c=>!isHidden(profile,c.go));
 }
-export function OverviewActions({cards,profile,navigate}){
- return <div className="action-grid">{overviewActions(cards,profile).map(c=>
+export function OverviewActions({cards,profile,navigate,tracking}){
+ return <div className="action-grid">{overviewActions(cards,profile,tracking).map(c=>
   <article key={c.key} className={'action-card tone-'+c.tone} data-testid={'action-'+c.key}>
    <div className="action-top"><span>{c.label}</span><HelpTip text={c.help}/></div>
    <strong>{c.value}</strong><p>{c.text}</p>
@@ -84,7 +85,7 @@ export function OverviewActions({cards,profile,navigate}){
 export const EMPTY_COPY={
  fleet:['Sua frota começa aqui','Cadastre o primeiro caminhão ou traga todos de uma vez pela importação de planilhas.'],
  fuelings:['Nenhum abastecimento ainda','Registre o primeiro ou importe as planilhas de combustível que você já tem.'],
- readings:['Nenhuma leitura registrada','Com o rastreamento ativo o km entra sozinho. Use esta tela só para corrigir uma leitura.'],
+ readings:['Nenhuma leitura registrada','Registre as leituras de km e horas. O GPS não modifica o hodômetro cadastrado.'],
  'preventive-plans':['Nenhum plano de revisão','Crie um plano por km, horímetro ou prazo e o sistema avisa quando estiver vencendo.'],
  'work-orders':['Nenhuma manutenção registrada','Abra uma manutenção para registrar peças, serviços e o custo de cada caminhão.'],
  'service-orders':['Nenhum serviço para cliente ainda','Crie o primeiro serviço: o orçamento é calculado na hora e vira PDF para o cliente.'],
