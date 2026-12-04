@@ -1,6 +1,6 @@
 # Matriz funcional — ArtiSys Frota + Manutenção
 
-Fonte: [qa/product-contract.json](../qa/product-contract.json), revisão 04/12/2026. **31 telas e 71 ações contratuais**. Os identificadores abaixo são contratos de software, não uma lista de todos os botões; telas sem ações contratuais podem exibir indicadores e consultas.
+Fonte: [qa/product-contract.json](../qa/product-contract.json), revisão 04/12/2026. **31 telas e 79 ações contratuais**. Os identificadores abaixo são contratos de software, não uma lista de todos os botões; telas sem ações contratuais podem exibir indicadores e consultas.
 
 | Tela | ID | Ações no contrato |
 | --- | --- | --- |
@@ -32,7 +32,7 @@ Fonte: [qa/product-contract.json](../qa/product-contract.json), revisão 04/12/2
 | Contas a pagar | `payables` | `settle` |
 | Indicadores | `analytics` | `query`, `quote` |
 | Financeiro | `finance` | `addExpense` |
-| Relatórios | `reports` | `csv`, `issue` |
+| Relatórios | `reports` | `csv`, `issue`, `preview`, `emit`, `download`, `saveFavorite`, `removeFavorite`, `dossier`, `saveDossier`, `emitDossier` |
 | Importação | `fleet-import` | `preview`, `apply` |
 | Configurações | `settings` | `backup`, `restore`, `saveCompany` |
 

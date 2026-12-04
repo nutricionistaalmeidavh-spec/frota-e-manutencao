@@ -17,7 +17,7 @@ Gestão de veículos, manutenção preventiva e corretiva, fretes, equipamentos 
 | Munck e locação | Equipamentos, inspeções, operadores, ajudantes, clientes, orçamento e OS comercial, controle de disponibilidade |
 | Campo | Checklists, relatos, horas, fotos e assinaturas; fila offline limitada a checklists e relatos |
 | Financeiro | Contas a pagar/receber, baixas parciais, custos por veículo, margens e indicadores |
-| Documentos | Exportação CSV, PDF local, relatórios e importação CSV/XLSX |
+| Documentos | Central de relatórios, favoritos, PDF/CSV/XLSX, importação CSV/XLSX e dossiê 360° na ficha do veículo |
 | Rastreamento | Traccar opcional, celular vinculado por QR, posições, histórico, cercas e mapa offline |
 | Administração | Usuários, permissões, auditoria, identidade da empresa, backup/restauração e atualização |
 
@@ -97,7 +97,7 @@ npx playwright install chromium
 npm run qa:web
 ```
 
-No Windows, gere o instalador com `npm run build:win` (prepara componentes GPS versionados e compila a interface; não publica automaticamente). A saída fica em `release/`. A publicação é manual: em [Actions → Validar, empacotar e publicar Frota](https://github.com/nutricionistaalmeidavh-spec/frota-e-manutencao/actions/workflows/entrega-frota-standalone.yml), selecione main e Run workflow. Exige QA e gates GPS Linux/Windows; merges não publicam versões. O atualizador consulta releases ao abrir e a cada seis horas, solicita autorização para baixar e depois instalar, e cria backup antes da instalação.
+No Windows, gere o instalador com `npm run build:win` (prepara componentes GPS versionados e compila a interface; não publica automaticamente). A saída fica em `release/`. A publicação é manual: em [Actions → Validar, empacotar e publicar Frota](https://github.com/nutricionistaalmeidavh-spec/frota-e-manutencao/actions/workflows/entrega-frota-standalone.yml), selecione main, marque publish_release e clique em Run workflow. Sem marcar a opção, apenas valida e gera artefatos. Exige QA e gates GPS Linux/Windows; merges não publicam versões. O atualizador consulta releases ao abrir e a cada cinco minutos, solicita autorização para baixar e depois instalar, e cria backup antes da instalação.
 
 A certificação com banco legado real é independente do CI comum. Não confundir build aprovado com homologação física Android/iOS, migração do banco de um cliente ou certificação final F7/F8. Veja [desenvolvimento e release](docs/DEVELOPMENT.md) e [atualização](docs/AUTO_UPDATE.md).
 

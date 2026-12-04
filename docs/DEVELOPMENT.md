@@ -46,7 +46,7 @@ O build prepara dependências de rastreamento verificadas, compila o web e produ
 
 ## Publicação
 
-A publicação é exclusivamente manual, em Actions → Validar, empacotar e publicar Frota → Run workflow, selecionando main. Executa gates GPS, QA, build e verificação de EXE/manifestos. Resolve a versão sem sobrescrever tags existentes; usa prefixo frota-v. O GitHub Releases é o canal do updater. O Drive é opcional; se o secret estiver configurado, erros da etapa de sincronização podem bloquear o fluxo. Não coloque tokens em arquivos, instaladores ou logs. Consulte [AUTO_UPDATE](AUTO_UPDATE.md) e o workflow real. Push e merge não iniciam a publicação. O CI principal continua automático, inclusive seu build de validação, sem publicar instalador. Os gates GPS automáticos são limitados aos caminhos relevantes.
+A publicação é exclusivamente manual, em Actions → Validar, empacotar e publicar Frota → Run workflow, selecionando main e marcando publish_release (desmarcado por padrão). Sem marcar, gera apenas artefatos de validação. Executa gates GPS, QA, build e verificação de EXE/manifestos. Resolve a versão sem sobrescrever tags existentes; usa prefixo frota-v. O GitHub Releases é o canal do updater. O Drive é opcional; se o secret estiver configurado, erros da etapa de sincronização podem bloquear o fluxo. Não coloque tokens em arquivos, instaladores ou logs. Consulte [AUTO_UPDATE](AUTO_UPDATE.md) e o workflow real. Push e merge não iniciam a publicação. O CI principal continua automático, inclusive seu build de validação, sem publicar instalador. Os gates GPS automáticos são limitados aos caminhos relevantes.
 
 ## Migração e homologação
 

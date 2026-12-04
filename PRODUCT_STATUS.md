@@ -7,7 +7,7 @@ Referência: código da main consultado na revisão documental de 04/12/2026. Es
 | Produto | fleet-maintenance |
 | Banco operacional | artisys-frota-manutencao.sqlite |
 | Migrations obrigatórias | frota/001-initial.sql + manutencao/001-initial.sql |
-| Contrato | 31 telas / 71 ações em qa/product-contract.json |
+| Contrato | 31 telas / 79 ações em qa/product-contract.json |
 | Core | Local-first, nenhuma dependência paga obrigatória |
 | Distribuição | Windows x64, Electron/NSIS; acesso móvel LAN e GPS opcionais |
 
@@ -16,6 +16,7 @@ Referência: código da main consultado na revisão documental de 04/12/2026. Es
 - Frota, manutenção, abastecimento, pneus, documentos, fornecedores, estoque e checklists.
 - Fretes, contratos, rotas, equipe, clientes, equipamentos Munck, preventivas e OS comerciais.
 - Importação CSV e XLSX multiabas (veículos, abastecimentos, manutenções históricas e despesas), com prévia e limites documentados.
+- Central de relatórios com prévia, favoritos, emissão e exportação PDF/CSV/XLSX; dossiê 360° na ficha do veículo, fotos, indicadores, patrimônio, TCO e comparação com veículos comparáveis.
 - Campo, fotos/assinaturas, fila offline limitada, recebíveis de OS/fretes, contas a pagar e indicadores.
 - Permissões, arquivamento/reativação, exclusão definitiva administrativa condicionada a vínculos, backup validado e atualização consentida.
 - Traccar e PostgreSQL opcionais, QR, posições/histórico, cercas, PMTiles, associação de OS, retenção manual e gates de GPS separados.

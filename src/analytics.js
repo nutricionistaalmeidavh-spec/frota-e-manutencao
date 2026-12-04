@@ -1,9 +1,18 @@
-const ts=v=>Date.parse(v);
+import {localReportDay,financeAsset} from './refinements.js';
+const dayOnly=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v);
+const clock=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+export function localMidnight(v){
+ localReportDay(v);
+ const target=Date.parse(v+'T00:00:00Z');let n=target+10800000;
+ for(let i=0;i<3;i++){const p=Object.fromEntries(clock.formatToParts(new Date(n)).map(x=>[x.type,x.value]));const wall=Date.parse(p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute+':'+p.second+'Z');if(wall===target)break;n+=target-wall;}
+ return n;
+}
+const ts=v=>dayOnly(v)?localMidnight(v):Date.parse(v);
 const validDate=v=>typeof v==='string'&&Number.isFinite(ts(v));
-const assetOf=e=>e.allocation?.kind==='vehicle'?e.allocation.id:e.metadata?.vehicleAssetId;
+const assetOf=financeAsset;
 export function periodBounds({from,to}={}){
  if(from&&!validDate(from)||to&&!validDate(to))throw Error('Período inválido.');
- const start=from?ts(from):-Infinity,end=to?ts(to)+( /^\d{4}-\d{2}-\d{2}$/.test(to)?86399999:0):Infinity;
+ const start=from?ts(from):-Infinity,end=to?(dayOnly(to)?localMidnight(new Date(Date.parse(to+'T00:00:00Z')+86400000).toISOString().slice(0,10))-1:ts(to)):Infinity;
  if(start>end)throw Error('Período inicial posterior ao final.');
  return {start,end};
 }
@@ -11,13 +20,13 @@ export function inPeriod(date,bounds){const n=ts(date);return Number.isFinite(n)
 export function fuelConsumption(fuel){
  const state=new Map(),ordered=[...fuel].sort((a,b)=>String(a.occurredAt).localeCompare(String(b.occurredAt))||a.odometer-b.odometer||String(a.id).localeCompare(String(b.id)));
  return ordered.map(x=>{
-  let s=state.get(x.assetId),traveledKm=null,kmPerLiter=null;
+  let s=state.get(x.assetId),traveledKm=null,kmPerLiter=null,cycleLiters=null;
   const km=Number(x.odometer),liters=Number(x.liters);
   if(x.odometer==null||!Number.isFinite(km)||km<0||!Number.isFinite(liters)||liters<=0||!validDate(x.occurredAt)){state.delete(x.assetId);return {...x,traveledKm,kmPerLiter}}
   if(s&&(km<s.last||ts(x.occurredAt)<=s.time)){state.delete(x.assetId);s=null}
-  if(s){s.liters+=liters;s.last=km;s.time=ts(x.occurredAt);if(x.fullTank===true&&km>s.start&&s.liters>0){traveledKm=km-s.start;kmPerLiter=Number((traveledKm/s.liters).toFixed(2))}}
+  if(s){s.liters+=liters;s.last=km;s.time=ts(x.occurredAt);if(x.fullTank===true&&km>s.start&&s.liters>0){traveledKm=km-s.start;cycleLiters=s.liters;kmPerLiter=Number((traveledKm/s.liters).toFixed(2))}}
   if(x.fullTank===true)state.set(x.assetId,{start:km,last:km,liters:0,time:ts(x.occurredAt)});
-  return {...x,traveledKm,kmPerLiter};
+  return {...x,traveledKm,kmPerLiter,cycleLiters};
  });
 }
 export function vehicleEconomics({vehicles=[],entries=[],measurements=[],from,to}={}){
@@ -52,6 +61,6 @@ export function utilization({vehicles=[],jobs=[],freights=[],maintenance=[],from
   }
   const merge=list=>{let n=0,last=null;for(const [s,e] of list.sort((a,b)=>a[0]-b[0])){if(!last||s>last[1]){if(last)n+=last[1]-last[0];last=[s,e]}else last[1]=Math.max(last[1],e)}return (n+(last?last[1]-last[0]:0))/3600000};
   const occupiedHours=merge(intervals),serviceHours=merge(intervals.filter(x=>x[2]==='service')),freightHours=merge(intervals.filter(x=>x[2]==='freight')),maintenanceHours=merge(intervals.filter(x=>x[2]==='maintenance'));
-  return {assetId:v.assetId,windowHours,occupiedHours,serviceHours,freightHours,maintenanceHours,unallocatedHours:Math.max(0,windowHours-occupiedHours),utilizationPercent:windowHours?Math.round(occupiedHours/windowHours*100):null};
+  const productiveHours=merge(intervals.filter(x=>x[2]!=='maintenance'));return {assetId:v.assetId,windowHours,occupiedHours,productiveHours,serviceHours,freightHours,maintenanceHours,unallocatedHours:Math.max(0,windowHours-occupiedHours),utilizationPercent:windowHours?Math.round(productiveHours/windowHours*100):null};
  });
 }

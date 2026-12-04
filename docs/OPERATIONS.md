@@ -44,3 +44,7 @@ O atualizador solicita autorização e cria backup antes de instalar. Clientes a
 ## Privacidade
 
 Use rastreamento com finalidade definida, informação aos motoristas, acesso restrito e retenção proporcional; não colete localização fora do contexto autorizado. Não compartilhe dados reais, tokens, QR, certificados privados ou backups em chamados. Relate falhas com versão, módulo, passos de reprodução, mensagem de erro e evidências anonimizadas.
+
+## Relatórios e dossiê do veículo
+
+Na central de relatórios, revise filtros e prévia antes de emitir PDF, CSV ou XLSX; favoritos preservam configurações de consulta. Na ficha do veículo, o dossiê 360° reúne fotos cadastradas, indicadores, lacunas, alertas, patrimônio, custo econômico estimado, histórico e comparação com veículos comparáveis. Exporte por veículo ou seleção conforme a interface. Não presuma valores onde faltam dados; TCO econômico e resultado registrado são conceitos distintos. O acesso a dados financeiros segue as permissões do backend.

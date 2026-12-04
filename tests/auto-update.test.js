@@ -12,7 +12,7 @@ test('updater so opera em aplicativo empacotado com manifest',()=>{
   assert.equal(shouldEnableUpdater({isPackaged:false,manifestPresent:true}),false);
   assert.equal(shouldEnableUpdater({isPackaged:true,manifestPresent:false}),false);
   assert.equal(shouldEnableUpdater({isPackaged:true,manifestPresent:true}),true);
-  assert.ok(UPDATE_CHECK_INTERVAL_MS>=6*60*60*1000);
+  assert.equal(UPDATE_CHECK_INTERVAL_MS,5*60*1000);
 });
 
 test('build nao publica sozinho e usa NSIS',async()=>{
