@@ -1,0 +1,44 @@
+const local='http://127.0.0.1:8082/api';
+export function validateTrackingConfig(input={}){
+ const apiUrl=String(input.apiUrl??local).replace(/\/$/,'');
+ if(apiUrl!==local)throw Error('A API Traccar deve ser local (127.0.0.1:8082).');
+ const token=String(input.token??'').trim();
+ if(!token||token.length>8192||/[\r\n]/.test(token))throw Error('Informe um token válido do Traccar.');
+ let publicUrl='';
+ if(input.publicUrl){
+  const u=new URL(input.publicUrl);
+  if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.pathname!=='/'||u.port)throw Error('Informe uma URL HTTPS pública sem caminho ou credenciais.');
+  publicUrl=u.origin;
+ }
+ return {apiUrl,token,publicUrl};
+}
+export function createTraccarClient({getConfig,fetchImpl=fetch,configure,serviceControl}){
+ async function request(path,{method='GET',body,params}={}){
+  const c=validateTrackingConfig(await getConfig());
+  const url=new URL(c.apiUrl+path);
+  for(const [k,v] of Object.entries(params??{}))for(const item of Array.isArray(v)?v:[v])if(item!=null)url.searchParams.append(k,String(item));
+  let result;try{result=await fetchImpl(url,{method,redirect:'error',signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+c.token,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})})}catch{throw Error('Servidor Traccar indisponível. Confira o serviço local.')}
+  if(!result.ok)throw Error('Traccar recusou a operação (HTTP '+result.status+').');
+  if(result.status===204)return null;const text=await result.text();return text.trim()?JSON.parse(text):null;
+ }
+ const id=n=>{if(!Number.isSafeInteger(Number(n))||Number(n)<=0)throw Error('Dispositivo inválido.');return Number(n)};
+ const report=(kind,deviceId,range)=>request('/reports/'+kind,{params:{deviceId:id(deviceId),from:range.from,to:range.to}});
+ return Object.freeze({
+  async status(){const c=await getConfig();const service=await serviceControl?.('status').catch(()=>null);if(!c?.token)return{configured:false,online:false,service,publicUrl:c?.publicUrl??''};try{await request('/devices');return{configured:true,online:true,service,publicUrl:c.publicUrl??''}}catch{return{configured:true,online:false,service,publicUrl:c.publicUrl??''}}},
+  async configure(input){if(!configure)throw Error('Configuração disponível somente no desktop.');const c=validateTrackingConfig(input);await configure(c);return this.status()},
+  control:async action=>{if(!['start','stop','status'].includes(action)||!serviceControl)throw Error('Gerenciamento disponível somente no Windows.');return serviceControl(action)},
+  devices:()=>request('/devices'),
+  positions:()=>request('/positions'),
+  createDevice:body=>request('/devices',{method:'POST',body}),
+  async updateDevice(deviceId,changes){const old=await request('/devices/'+id(deviceId));return request('/devices/'+id(deviceId),{method:'PUT',body:{...old,...changes,id:id(deviceId)}})},
+  history:(deviceId,range)=>request('/positions',{params:{deviceId:id(deviceId),from:range.from,to:range.to,limit:10000}}),
+  trips:(deviceId,range)=>report('trips',deviceId,range),
+  stops:(deviceId,range)=>report('stops',deviceId,range),
+  events:(deviceId,range)=>request('/reports/events',{params:{deviceId:id(deviceId),from:range.from,to:range.to,type:'%'}}),
+  recentEvents:(deviceIds,range)=>request('/reports/events',{params:{deviceId:deviceIds.map(id),from:range.from,to:range.to,type:'%'}}),
+  geofences:()=>request('/geofences'),
+  createGeofence:body=>request('/geofences',{method:'POST',body}),
+  deleteGeofence:gid=>request('/geofences/'+id(gid),{method:'DELETE'}),
+  assignGeofence:(deviceId,geofenceId)=>request('/permissions',{method:'POST',body:{deviceId:id(deviceId),geofenceId:id(geofenceId)}})
+ });
+}

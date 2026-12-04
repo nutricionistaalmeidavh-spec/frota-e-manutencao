@@ -1,0 +1,48 @@
+name: Tracking runtime Windows
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/*tracking*'
+      - 'runtime/traccar-client.mjs'
+      - 'src/tracking.js'
+      - 'tooling/qa-tracking-real.mjs'
+      - '.github/workflows/tracking-runtime.yml'
+      - 'package.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runtime:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare signed-off versioned dependencies
+        run: npm run prepare:tracking
+      - name: Install local PostgreSQL and Traccar services
+        shell: powershell
+        run: |
+          & vendor/tracking/tracking-service.ps1 -Action install
+      - name: Validate real API and simulated cell phones
+        run: node tooling/qa-tracking-real.mjs
+      - name: Verify loopback listeners and backup
+        shell: powershell
+        run: |
+          foreach ($port in @(5055,8082,55432)) {
+            $sockets=Get-NetTCPConnection -State Listen -LocalPort $port
+            if(!$sockets -or ($sockets | Where-Object {$_.LocalAddress -notin @('127.0.0.1','::1')})){throw "Unexpected bind on port $port"}
+          }
+          & vendor/tracking/tracking-service.ps1 -Action backup
+          $dump=Get-ChildItem "$env:ProgramData\ArtiSys Tracking\backups\*.dump" | Select-Object -First 1
+          if(!$dump -or $dump.Length -lt 100){throw 'Backup missing'}
+      - name: Stop services
+        if: always()
+        shell: powershell
+        run: |
+          foreach($name in @('ArtiSysTrackingTunnel','ArtiSysTracking','ArtiSysTrackingPostgres')) {
+            if(Get-Service $name -ErrorAction SilentlyContinue){Stop-Service $name -Force -ErrorAction SilentlyContinue}
+          }
