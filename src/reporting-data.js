@@ -31,7 +31,7 @@ const baseNotes={
  'equipment-profit':'Somente valores vinculados explicitamente ao equipamento.'
 };
 export const REPORT_CATALOG=Object.freeze({...Object.fromEntries(Object.entries(DOCUMENT_DEFINITIONS).map(([k,v])=>[k,{...v,note:baseNotes[k]}])),
- 'freight-margin':d('Resultado por viagem/frete','id vehicleAssetId driverPartyId origin destination status priceMinor expenseMinor marginMinor distanceKm realizedRevenueMinor realizedMarginMinor projectedRevenueMinor',baseNotes['freight-margin']),
+ 'freight-margin':d('Resultado por viagem/frete','id vehicleAssetId driverPartyId origin destination status priceMinor expenseMinor distanceKm realizedRevenueMinor realizedMarginMinor projectedRevenueMinor',baseNotes['freight-margin']),
  'vehicle-utilization':d('Ocupação observada por veículo','assetId windowHours productiveHours serviceHours freightHours maintenanceHours occupiedHours unallocatedHours utilizationPercent',baseNotes['vehicle-utilization']),
  ...EXTRA_REPORTS});
 const money=(r,amount=r.amountMinor)=>({revenueMinor:r.direction==='income'?amount:0,expenseMinor:r.direction==='expense'?amount:0,marginMinor:r.direction==='income'?amount:-amount});
@@ -80,5 +80,7 @@ export async function buildReportData({input,legacyRows,allFinanceRecords,econom
   if(!def.columns.includes(f))throw Error('Filtro '+k+' não disponível neste relatório.');
   rows=rows.filter(r=>String(r[f]??'')===q[k]);
  }
- return {type,title:def.title,note:def.note,filters:q,columns:def.columns,rows:rows.map(r=>Object.fromEntries(def.columns.map(c=>[c,r[c]??null])))};
+ const cols=input.columns==null?def.columns:input.columns;
+ if(!Array.isArray(cols)||!cols.length||cols.some(c=>!def.columns.includes(c))||new Set(cols).size!==cols.length)throw Error('Colunas inválidas.');
+ return {type,title:def.title,note:def.note,filters:q,columns:cols,rows:rows.map(r=>Object.fromEntries(cols.map(c=>[c,r[c]??null])))};
 }
