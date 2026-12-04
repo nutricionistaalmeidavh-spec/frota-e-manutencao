@@ -1,9 +1,5 @@
 name: Validar, empacotar e publicar Frota
 on:
-  push:
-    branches:
-      - main
-      - feat/frota-updater-main-20261014
   workflow_dispatch:
     inputs:
       publish_release:
@@ -20,12 +16,15 @@ concurrency:
 
 jobs:
   tracking-linux:
+    if: github.ref == 'refs/heads/main'
     name: Gate GPS integration
     uses: ./.github/workflows/tracking-linux.yml
   tracking-windows:
+    if: github.ref == 'refs/heads/main'
     name: Gate Windows runtime
     uses: ./.github/workflows/tracking-runtime.yml
   standalone-windows:
+    if: github.ref == 'refs/heads/main'
     needs: [tracking-linux, tracking-windows]
     runs-on: windows-latest
     timeout-minutes: 90

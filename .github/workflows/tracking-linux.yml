@@ -1,5 +1,18 @@
 name: Tracking integration Linux
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'runtime/**'
+      - 'src/**'
+      - 'shared/**'
+      - 'migrations/**'
+      - 'tooling/*tracking*'
+      - 'tests/*tracking*'
+      - 'qa/tracking-compose.yml'
+      - '.github/workflows/tracking-linux.yml'
+      - '.github/workflows/entrega-frota-standalone.yml'
+      - 'package*.json'
   pull_request:
     branches: [main]
     paths:

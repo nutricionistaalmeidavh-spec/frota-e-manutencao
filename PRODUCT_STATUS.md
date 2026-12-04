@@ -1,46 +1,28 @@
-# ArtiSys Frota + Manutenção — Status do Produto
+# Status do produto — ArtiSys Frota + Manutenção
 
-- Produto: `fleet-maintenance`
-- Banco único: `artisys-frota-manutencao.sqlite`
-- Migrations obrigatórias: `frota/001-initial.sql` + `manutencao/001-initial.sql`
-- Telas contratadas: **27**
-- Ações contratadas: **60**
-- Dependência paga obrigatória: **nenhuma**
+Referência: código da main consultado na revisão documental de 04/12/2026. Este arquivo descreve escopo de código, não garante que todo ambiente de cliente esteja homologado.
 
-## Fases 5–6
+| Item | Estado |
+| --- | --- |
+| Produto | fleet-maintenance |
+| Banco operacional | artisys-frota-manutencao.sqlite |
+| Migrations obrigatórias | frota/001-initial.sql + manutencao/001-initial.sql |
+| Contrato | 31 telas / 79 ações em qa/product-contract.json |
+| Core | Local-first, nenhuma dependência paga obrigatória |
+| Distribuição | Windows x64, Electron/NSIS; acesso móvel LAN e GPS opcionais |
 
-Implementadas em código; homologação depende de execução fresca.
+## Escopo presente no código
 
-## Fase 7
+- Frota, manutenção, abastecimento, pneus, documentos, fornecedores, estoque e checklists.
+- Fretes, contratos, rotas, equipe, clientes, equipamentos Munck, preventivas e OS comerciais.
+- Importação CSV e XLSX multiabas (veículos, abastecimentos, manutenções históricas e despesas), com prévia e limites documentados.
+- Central de relatórios com prévia, favoritos, emissão e exportação PDF/CSV/XLSX; dossiê 360° na ficha do veículo, fotos, indicadores, patrimônio, TCO e comparação com veículos comparáveis.
+- Campo, fotos/assinaturas, fila offline limitada, recebíveis de OS/fretes, contas a pagar e indicadores.
+- Permissões, arquivamento/reativação, exclusão definitiva administrativa condicionada a vínculos, backup validado e atualização consentida.
+- Traccar e PostgreSQL opcionais, QR, posições/histórico, cercas, PMTiles, associação de OS, retenção manual e gates de GPS separados.
 
-`npm run phase7` abre somente uma cópia sandbox do banco legado, exige os dois namespaces de migration, testa escrita/reabertura e backup/restore e prova que tabelas preexistentes e SHA-256 do original permanecem intactos. WAL ativo bloqueia o ensaio.
+## Validação e limites
 
-## Fase 8
+A [matriz funcional](docs/FUNCTIONALITY_MATRIX.md) representa o contrato de código. O resultado atual de CI e as releases devem ser consultados no GitHub; não são inferidos do contrato. A certificação real do banco legado F7/F8, homologação em Android/iOS e reconciliação de planilhas de clientes precisam de evidência específica. Não há emissão fiscal nem garantia de rastreio quando o celular ou a infraestrutura estiver offline. A gestão móvel fora da LAN não é habilitada por padrão.
 
-`npm run phase8:certify` exige evidências `passed` de F5/F7/Playwright no mesmo commit e instalador `ArtiSys-Frota-Setup-*.exe` atual, maior que 1 MiB, com SHA-256 registrado.
-
-```powershell
-$env:ARTISYS_LEGACY_DB="C:\caminho\artisys-frota-manutencao.sqlite"; npm run release:certify
-```
-
-**Estado:** Fases 0–8 implementadas; homologação e promoção para `main` permanecem bloqueadas até certificação real `passed`. O monorepo continua rollback/reference.
-
-## Evolução P0–P2 (PR #7)
-
-- Novos cadastros: Viagens/Fretes, Motoristas, Rotas, Contratos, Abastecimentos, Pneus, Documentos e Fornecedores.
-- P0: cálculo de vencimentos pelos medidores canônicos do veículo e pela última OS preventiva concluída; restrição administrativa de Configurações.
-- P1: custos de OS, baixa de peças e combustível projetados exclusivamente de fatos operacionais persistidos, evitando lançamentos duplicados e preservando backup/recovery. Nova integração não altera estrutura SQL dos dados anteriores.
-- P2: relatório de custos operacionais, histórico de manutenção, abastecimentos/consumo e margem de fretes.
-- A release deve ser publicada somente após QA de `main` aprovado; certificação de migração de banco legado exige arquivo legado real e continua procedimento separado.
-
-## Expansão P0/P1/P2/P5
-- Importação local CSV e XLSX (primeira aba, 1.000 linhas por lote, mapeamento de cabeçalhos) de veículos, abastecimentos e manutenções históricas.
-- Clientes, operadores, ajudantes, equipamentos, inspeções e preventivas independentes.
-- Orçamento/OS comercial, cobrança fechada, horária, por diária ou km, agenda consolidada, impedimento de dupla utilização de veículo.
-- Fotos, assinatura manuscrita identificada e PDF local de orçamento/OS.
-- Recebíveis e baixas parciais, receitas e custos diretos projetados a partir da OS, relatórios de margem comercial e resultado por veículo.
-- Sem rastreamento ou acesso remoto externo nesta rodada (P3/P4). Não é emissão fiscal. Custos diretos da OS não devem repetir abastecimento ou despesas já lançadas. Certificação de banco legado real continua separada.
-
-## P3/P4 — rastreamento
-- Integração API Traccar, vínculo e revogação, mapa MapLibre offline via PMTiles local, consultas, cercas, OS e exportação.
-- Serviços Windows e configuração opcional de túnel; PostgreSQL independente; token protegido via safeStorage. Requer homologação com servidor e dispositivos reais.
+Os registros de fases anteriores em docs são históricos; o monorepo de origem continua referência de compatibilidade, não a fonte de release atual. Consulte [índice](docs/README.md) e [desenvolvimento](docs/DEVELOPMENT.md).

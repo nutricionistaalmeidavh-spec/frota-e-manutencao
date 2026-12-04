@@ -1,49 +1,50 @@
-# Functionality matrix — ArtiSys Frota + Manutenção
+# Matriz funcional — ArtiSys Frota + Manutenção
 
-| Tela | Funcionalidades expostas |
-|---|---|
-| Visão Geral (`overview`) | KPIs de frota, manutenção, documentos, combustível e custos |
-| Frota (`fleet`) | `save`, `remove` |
-| Leituras (`readings`) | `save`; vencimentos de manutenção calculados sobre a leitura canônica |
-| Abastecimentos (`fuelings`) | `create`, custo e quantidade por abastecimento |
-| Pneus (`tires`) | `save`, `install`, `remove` |
-| Documentos (`documents`) | `save` |
-| Fornecedores (`suppliers`) | `save` |
-| Viagens e Fretes (`freights`) | `create`, `dispatch`, `event`, `incident`, `tripExpense`, `complete`, `cancel` |
-| Motoristas (`drivers`) | `save` no cadastro canônico `fleet.drivers` |
-| Rotas (`freight-routes`) | `save` |
-| Contratos (`freight-contracts`) | `save` |
-| Planos preventivos (`preventive-plans`) | `create`, `save`, vencimentos dinâmicos, reinício após OS preventiva vinculada |
-| Ordens de serviço (`work-orders`) | `create`, `addItem`, `authorize`, `start`, `complete`, `cancel`; custo e consumo de peça a partir da OS concluída |
-| Agenda (`schedule`) | leitura/agenda de OS abertas |
-| Estoque (`inventory`) | `receive`, `consume`, `reserve`, `release` |
-| Checklists (`checklists`) | `save` |
-| Financeiro (`finance`) | `addExpense` |
-| Relatórios (`reports`) | `csv`, `issue`: custos por veículo, documentos, fretes, histórico de OS, abastecimentos/consumo e custo operacional |
-| Configurações (`settings`) | `backup`, `restore` |
+Fonte: [qa/product-contract.json](../qa/product-contract.json), revisão 04/12/2026. **31 telas e 79 ações contratuais**. Os identificadores abaixo são contratos de software, não uma lista de todos os botões; telas sem ações contratuais podem exibir indicadores e consultas.
 
-Total no contrato atual: **26 telas** e **53 ações de usuário**.
+| Tela | ID | Ações no contrato |
+| --- | --- | --- |
+| Visão geral | `overview` | Consulta / visualização |
+| Frota | `fleet` | `save`, `remove`, `purge`, `reactivate` |
+| Rastreamento | `tracking` | `link`, `revoke`, `history`, `export`, `geofence`, `associate`, `orderHistory` |
+| Leituras | `readings` | `save` |
+| Abastecimentos | `fuelings` | `create` |
+| Pneus | `tires` | `save`, `install`, `remove` |
+| Documentos | `documents` | `save` |
+| Fornecedores | `suppliers` | `save` |
+| Viagens e fretes | `freights` | `create`, `dispatch`, `event`, `incident`, `tripExpense`, `complete`, `cancel` |
+| Motoristas | `drivers` | `save` |
+| Rotas | `freight-routes` | `save` |
+| Contratos | `freight-contracts` | `save` |
+| Planos preventivos | `preventive-plans` | `create`, `save` |
+| Ordens de manutenção | `work-orders` | `create`, `addItem`, `authorize`, `start`, `complete`, `cancel` |
+| Agenda | `schedule` | Consulta / visualização |
+| Estoque | `inventory` | `receive`, `consume`, `reserve`, `release` |
+| Checklists | `checklists` | `save` |
+| Operação em campo | `field` | `saveTemplate`, `submit`, `logExecution` |
+| Clientes | `customers` | `save` |
+| Operadores e ajudantes | `service-team` | `save` |
+| Equipamentos | `equipment` | `save`, `inspect` |
+| Preventivas de equipamentos | `equipment-plans` | `save`, `perform` |
+| OS comerciais | `service-orders` | `create`, `authorize`, `start`, `complete`, `cancel`, `revise`, `attach`, `evidence` |
+| Recebíveis de serviços | `receivables` | `settle` |
+| Recebíveis de fretes | `freight-receivables` | `settle` |
+| Contas a pagar | `payables` | `settle` |
+| Indicadores | `analytics` | `query`, `quote` |
+| Financeiro | `finance` | `addExpense` |
+| Relatórios | `reports` | `csv`, `issue`, `preview`, `emit`, `download`, `saveFavorite`, `removeFavorite`, `dossier`, `saveDossier`, `emitDossier` |
+| Importação | `fleet-import` | `preview`, `apply` |
+| Configurações | `settings` | `backup`, `restore`, `saveCompany` |
 
-Viagens, fretes e despesas utilizam o **mesmo banco local**. Motoristas são `fleet.drivers` e despesas são `fleet-maintenance.finance`; não há coleções duplicadas.
+## Regras canônicas
 
-## Regras canônicas P0–P2
+- fleet.vehicles é fonte única de km/horímetro; a última OS preventiva concluída vinculada ao plano define o novo marco.
+- OS de manutenção concluída projeta custo e consumo de peças uma vez; abastecimento projeta custo a partir de fleet.fuelings. Não duplicar lançamentos.
+- Motoristas, fornecedores, pneus e documentos usam os mesmos cadastros operacionais no desktop e acesso móvel pareado.
+- OS comercial e frete concluídos são fontes de receitas; baixas parciais não alteram os fatos originais. A agenda considera manutenção, frete e serviços, evitando dupla utilização.
+- Configurações, exclusão física, valores e relatórios financeiros exigem as permissões correspondentes. Backend valida autorização independentemente da interface.
+- Importação histórica não movimenta estoque nem sobrescreve cadastros; confira [P6](P6-REFINEMENTS.md).
+- GPS não altera hodômetro; telemetria independente e opcional. Sem serviço GPS o core permanece operacional.
+- Leia [operação em campo e financeiro](V2_FIELD_FINANCE.md) e [integridade](V2_HARDENING.md) para as restrições específicas.
 
-- `fleet.vehicles` é fonte única de km/horímetro para cálculo de vencimentos; ordens concluídas vinculadas ao plano estabelecem o novo marco, sem duplicar medidores no plano.
-- Ordens de serviço concluídas são a fonte imutável de custo e consumo de peças: projeções financeiras e estoque são calculadas uma vez por OS, sem lançamentos duplicados em `fleet-maintenance.finance` nem nos movimentos manuais de estoque.
-- Abastecimentos usam `fleet.fuelings`; seus custos aparecem em Finanças por projeção canônica, sem lançamento financeiro duplicado.
-- Motoristas (`fleet.drivers`), fornecedores (`fleet.suppliers`), pneus (`fleet.tires`) e documentos (`fleet.documents`) são os mesmos cadastros no desktop e PWA local.
-- Configurações e backup/restauração exigem privilégio `settings:admin` validado pelo backend.
-- Não existe serviço pago ou API externa obrigatória.
-
-## Expansão comercial
-| Tela | Ações |
-|---|---|
-| Clientes | save |
-| Operadores e ajudantes | save |
-| Equipamentos Munck | save, inspect |
-| Preventivas de equipamentos | save, perform |
-| OS comerciais | create, revise, authorize, start, attach, complete, cancel; PDF no cliente local |
-| Contas a receber | settle |
-| Importar planilhas | preview, apply |
-
-As receitas, custos diretos e baixas comerciais são derivados do registro único da OS; não duplicar custos já lançados como despesas de veículo. A agenda inclui manutenções, fretes e serviços. O importador não sobrescreve cadastros; manutenção histórica não movimenta estoque.
+A contagem é de ações do contrato, não certificação de execução em campo. Use QA e evidências do commit para verificar os fluxos.

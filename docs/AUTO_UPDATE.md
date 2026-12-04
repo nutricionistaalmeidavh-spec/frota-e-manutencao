@@ -3,11 +3,11 @@
 O projeto é público em https://github.com/nutricionistaalmeidavh-spec/frota-e-manutencao. O canal gratuito de atualização é a área **GitHub Releases deste próprio repositório**, sem hospedagem paga, SSH ou outro repo. O Electron NSIS embute somente owner/repo públicos no `app-update.yml`. Nenhum token vai ao desktop.
 
 ## Para o operador
-O aplicativo verifica novidades ao iniciar e a cada 6 horas. Se houver versão nova, exibe "Baixar agora"; depois de baixar, "Atualizar e reiniciar". O usuário também pode escolher "Depois". Nunca força download ou reinicialização. Antes de instalar, faz backup local obrigatório e fecha o banco de forma controlada. Dados, usuários e backups permanecem em `app.getPath('userData')/data`; não ficam no diretório de instalação.
+O aplicativo verifica novidades ao iniciar e a cada 5 minutos. Se houver versão nova, exibe "Baixar agora"; depois de baixar, "Atualizar e reiniciar". O usuário também pode escolher "Depois". Nunca força download ou reinicialização. Antes de instalar, faz backup local obrigatório e fecha o banco de forma controlada. Dados, usuários e backups permanecem em `app.getPath('userData')/data`; não ficam no diretório de instalação.
 
 ## Publicação
 
-Um push em `main` dispara o workflow **Validar e empacotar Frota independente**:
+A publicação é manual: abra [Actions → Validar, empacotar e publicar Frota](https://github.com/nutricionistaalmeidavh-spec/frota-e-manutencao/actions/workflows/entrega-frota-standalone.yml), clique em **Run workflow**, selecione `main` e marque `publish_release` (desmarcado por padrão). Sem marcar, a execução valida e gera artefatos, sem publicar. Push e merge não publicam releases. O CI continua automático e não publica. O workflow manual:
 1. Resolve versão estável automaticamente: no mínimo `package.json`, um patch acima da última GitHub Release.
 2. Executa testes e QA visual com Chromium.
 3. Compila NSIS, verifica EXE, `latest.yml`, `*.blockmap` e SHA256.
