@@ -46,12 +46,12 @@ export function createCommercialServices({persistence,fleet}){
   const result=[];
   for(const r of await receivables()){
    const p=r.payload,base={collection:'commercial.service-orders',version:r.version,derived:true};
-   const entry=(id,direction,amountMinor,description,settlements)=>({...base,id,payload:{id,direction,amountMinor,description,allocation:{kind:'vehicle',id:p.assetId},metadata:{category:'commercial',serviceOrderId:p.id},dueDate:p.dueDate,status:direction==='income'?(p.balanceMinor===0?'settled':'open'):'open',settlements}});
+   const entry=(id,direction,amountMinor,description,settlements)=>({...base,id,payload:{id,direction,amountMinor,description,allocation:{kind:'vehicle',id:p.assetId},metadata:{category:'commercial',serviceOrderId:p.id},occurredAt:p.completedAt,dueDate:p.dueDate,status:direction==='income'?(p.balanceMinor===0?'settled':'open'):'open',settlements}});
    result.push(entry('commercial-income:'+p.id,'income',p.priceMinor,'Receita OS '+p.id,p.settlements??[]));
    if(p.actualCostMinor>0)result.push(entry('commercial-cost:'+p.id,'expense',p.actualCostMinor,'Custo direto OS '+p.id,[]));
   }
   for(const r of await plans.list())for(const e of r.payload.history??[]){
-   if(e.costMinor>0){const id='equipment-maintenance:'+e.id;result.push({id,derived:true,version:r.version,payload:{id,direction:'expense',amountMinor:e.costMinor,description:'Manutenção equipamento '+r.payload.equipmentId,allocation:{kind:'vehicle',id:e.assetId},metadata:{category:'maintenance',equipmentId:r.payload.equipmentId},status:'open',settlements:[]}})}
+   if(e.costMinor>0){const id='equipment-maintenance:'+e.id;result.push({id,derived:true,version:r.version,payload:{id,direction:'expense',amountMinor:e.costMinor,description:'Manutenção equipamento '+r.payload.equipmentId,allocation:{kind:'vehicle',id:e.assetId},metadata:{category:'maintenance',equipmentId:r.payload.equipmentId},occurredAt:e.occurredAt,status:'open',settlements:[]}})}
   }
   return result;
  }
