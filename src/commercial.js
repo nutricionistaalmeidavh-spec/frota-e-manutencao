@@ -10,6 +10,7 @@ const optional=x=>typeof x==='string'?x.trim():'';
 export function createCommercialServices({persistence,fleet}){
  const customers=createEntityRepository(persistence,{collection:'commercial.customers'});
  const equipment=createEntityRepository(persistence,{collection:'fleet.equipment'});
+ const plans=createEntityRepository(persistence,{collection:'fleet.equipment-plans'});
  const jobs=createEntityRepository(persistence,{collection:'commercial.service-orders'});
  let tail=Promise.resolve();
  const serial=fn=>{const next=tail.then(fn);tail=next.catch(()=>{});return next};
@@ -28,7 +29,48 @@ export function createCommercialServices({persistence,fleet}){
  async function receivables(){
   return (await jobs.list()).filter(r=>r.payload.status==='completed').map(r=>({...r,payload:{...r.payload,...totals(r.payload)}}));
  }
+ async function equipmentPlanRow(r){
+  const p=r.payload,e=must(await equipment.get(p.equipmentId),'Equipamento').payload;
+  const current=p.metric==='hourmeter'?e.hourmeter:Date.now();
+  const next=p.metric==='hourmeter'?p.baseline+p.interval:Date.parse(p.baseline)+p.interval*86400000;
+  return {...r,payload:{...p,assetId:e.assetId,current,due:current>=next,next:p.metric==='hourmeter'?next:new Date(next).toISOString()}};
+ }
+ function billing(i){
+  const mode=i.billingMode??'fixed';if(!['fixed','hour','day','km'].includes(mode))throw Error('Modalidade inválida.');
+  const rateMinor=cents(i.rateMinor??i.priceMinor,'tarifa'),estimatedUnits=mode==='fixed'?1:num(i.estimatedUnits,'quantidade estimada');
+  if(rateMinor<=0||estimatedUnits<=0||!Number.isSafeInteger(Math.round(rateMinor*estimatedUnits)))throw Error('Tarifa e quantidade devem ser positivas.');
+  return {billingMode:mode,rateMinor,estimatedUnits,priceMinor:Math.round(rateMinor*estimatedUnits)};
+ }
+ async function financeRecords(){
+  const result=[];
+  for(const r of await receivables()){
+   const p=r.payload,base={collection:'commercial.service-orders',version:r.version,derived:true};
+   const entry=(id,direction,amountMinor,description,settlements)=>({...base,id,payload:{id,direction,amountMinor,description,allocation:{kind:'vehicle',id:p.assetId},metadata:{category:'commercial',serviceOrderId:p.id},dueDate:p.dueDate,status:direction==='income'?(p.balanceMinor===0?'settled':'open'):'open',settlements}});
+   result.push(entry('commercial-income:'+p.id,'income',p.priceMinor,'Receita OS '+p.id,p.settlements??[]));
+   if(p.actualCostMinor>0)result.push(entry('commercial-cost:'+p.id,'expense',p.actualCostMinor,'Custo direto OS '+p.id,[]));
+  }
+  for(const r of await plans.list())for(const e of r.payload.history??[]){
+   if(e.costMinor>0){const id='equipment-maintenance:'+e.id;result.push({id,derived:true,version:r.version,payload:{id,direction:'expense',amountMinor:e.costMinor,description:'Manutenção equipamento '+r.payload.equipmentId,allocation:{kind:'vehicle',id:e.assetId},metadata:{category:'maintenance',equipmentId:r.payload.equipmentId},status:'open',settlements:[]}})}
+  }
+  return result;
+ }
  const screens={
+  'equipment-plans':{kind:'table-form',load:async()=>({rows:await Promise.all((await plans.list()).map(equipmentPlanRow))}),actions:{
+   save:i=>serial(async()=>{
+    const id=str(i.id,'código'),old=await plans.get(id);version(old,i.expectedVersion);
+    const equipmentId=str(i.equipmentId??old?.payload.equipmentId,'equipamento'),e=must(await equipment.get(equipmentId),'Equipamento').payload;
+    const metric=i.metric??old?.payload.metric;if(!['hourmeter','calendar-days'].includes(metric))throw Error('Critério inválido.');
+    if(old&&(old.payload.equipmentId!==equipmentId||old.payload.metric!==metric))throw Error('Equipamento e critério não podem ser alterados.');
+    const interval=num(i.interval??old?.payload.interval,'intervalo');if(interval<=0)throw Error('Intervalo deve ser positivo.');
+    const baseline=old?.payload.baseline??(metric==='hourmeter'?e.hourmeter:new Date().toISOString());
+    return plans.save({id,equipmentId,name:str(i.name??old?.payload.name,'nome'),metric,interval,baseline,history:old?.payload.history??[]},{expectedVersion:old?.version??0});
+   }),
+   perform:i=>serial(async()=>{
+    const r=must(await plans.get(str(i.id,'plano')),'Plano');version(r,i.expectedVersion);
+    const p=r.payload,e=must(await equipment.get(p.equipmentId),'Equipamento').payload,now=new Date().toISOString();
+    return plans.save({...p,baseline:p.metric==='hourmeter'?e.hourmeter:now,history:[...(p.history??[]),{id:crypto.randomUUID(),assetId:e.assetId,occurredAt:now,hourmeter:e.hourmeter,costMinor:cents(i.costMinor??0,'custo'),notes:str(i.notes,'serviço realizado')}]},{expectedVersion:r.version});
+   })
+  }},
   customers:{kind:'table-form',load:async()=>({rows:await customers.list()}),actions:{save:i=>save(customers,i,p=>({id:p.id,name:str(p.name,'nome'),taxId:optional(p.taxId),phone:optional(p.phone),email:optional(p.email),address:optional(p.address)}))}},
   equipment:{kind:'table-form',load:async()=>({rows:await equipment.list()}),actions:{save:i=>save(equipment,i,async p=>{
    await must(await fleet.vehicles.get(str(p.assetId,'veículo')),'Veículo');
@@ -45,9 +87,10 @@ export function createCommercialServices({persistence,fleet}){
     if(equipmentId&&must(await equipment.get(equipmentId),'Equipamento').payload.assetId!==assetId)throw Error('Equipamento não pertence ao veículo.');
     const scheduledAt=iso(i.scheduledAt,'agendamento'),scheduledEnd=i.scheduledEnd?iso(i.scheduledEnd,'fim'):null;
     if(scheduledEnd&&scheduledEnd<=scheduledAt)throw Error('Fim deve ser posterior ao início.');
-    const priceMinor=cents(i.priceMinor,'preço');if(priceMinor<=0)throw Error('Preço deve ser positivo.');
-    return jobs.save({id,customerId,assetId,equipmentId,description:str(i.description,'serviço'),address:str(i.address,'endereço'),operator:str(i.operator,'operador'),helpers:optional(i.helpers),scheduledAt,scheduledEnd,priceMinor,status:'draft',createdAt:new Date().toISOString(),settlements:[]},{expectedVersion:0});
+    const quote=billing(i);
+    return jobs.save({id,customerId,assetId,equipmentId,description:str(i.description,'serviço'),address:str(i.address,'endereço'),operator:str(i.operator,'operador'),helpers:optional(i.helpers),scheduledAt,scheduledEnd,...quote,status:'draft',createdAt:new Date().toISOString(),settlements:[]},{expectedVersion:0});
    }),
+   revise:i=>serial(()=>mutate(i,p=>{status(p,'draft');return {...p,...billing(i)}})),
    authorize:i=>serial(()=>mutate(i,async p=>{
     status(p,'draft');
     const active=(await jobs.list()).map(r=>r.payload).filter(x=>x.id!==p.id&&['authorized','in-progress'].includes(x.status));
@@ -63,7 +106,11 @@ export function createCommercialServices({persistence,fleet}){
    complete:i=>serial(()=>mutate(i,p=>{
     status(p,'in-progress');const workedHours=num(i.workedHours,'horas trabalhadas');
     if(workedHours<=0)throw Error('Horas devem ser positivas.');
-    return {...p,status:'completed',completedAt:new Date().toISOString(),workedHours,actualCostMinor:cents(i.actualCostMinor,'custo direto'),dueDate:iso(i.dueDate,'vencimento'),executionNotes:optional(i.executionNotes),proofRef:optional(i.proofRef)};
+    const mode=p.billingMode??'fixed',units=mode==='hour'?workedHours:mode==='fixed'?1:num(i.actualUnits,'quantidade faturável');
+    if(units<=0)throw Error('Quantidade faturável deve ser positiva.');
+    const priceMinor=mode==='fixed'?p.priceMinor:Math.round(p.rateMinor*units);
+    if(!Number.isSafeInteger(priceMinor)||priceMinor<=0)throw Error('Total inválido.');
+    return {...p,quotedPriceMinor:p.priceMinor,priceMinor,actualUnits:units,status:'completed',completedAt:new Date().toISOString(),workedHours,actualCostMinor:cents(i.actualCostMinor,'custo direto'),dueDate:iso(i.dueDate,'vencimento'),executionNotes:optional(i.executionNotes),proofRef:optional(i.proofRef)};
    })),
    cancel:i=>serial(()=>mutate(i,p=>{status(p,'draft','authorized','in-progress');return {...p,status:'cancelled',cancelReason:str(i.reason,'motivo'),cancelledAt:new Date().toISOString()}}))
   }},
@@ -73,5 +120,5 @@ export function createCommercialServices({persistence,fleet}){
    return {...p,settlements:[...(p.settlements??[]),{id:crypto.randomUUID(),amountMinor,receivedAt:new Date().toISOString()}]};
   }))}}
  };
- return Object.freeze({screens,receivables});
+ return Object.freeze({screens,receivables,financeRecords});
 }
