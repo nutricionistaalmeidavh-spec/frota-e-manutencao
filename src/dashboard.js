@@ -26,6 +26,7 @@ export function monthlyVehicleResults({ vehicles = [], entries = [], now = new D
 }
 export function trackingSummary(data) {
   if (!data) return { count: null, label: 'Consultando…' };
+  if (data.summary) return data.summary;
   if (!data.status?.configured && !data.status?.online) return { count: null, label: 'Rastreamento não configurado' };
   if (!data.status?.online || data.error) return { count: null, label: 'Servidor indisponível' };
   const linked = (data.rows ?? []).map((r) => r.payload).filter((p) => p.active);

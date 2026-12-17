@@ -1,4 +1,4 @@
-import { Accounts } from './accounts.jsx';
+import { Accounts, SignedDocuments } from './accounts.jsx';
 import { CompanySettings } from './company-settings.jsx';
 import './p6.css';
 import { readCsvRows } from '../src/fleet-import.js';
@@ -715,7 +715,7 @@ function App() {
     if (!backend || !auth || screen !== 'overview' || !meta?.navigation?.some((n) => n.id === 'tracking')) return;
     const poll = async () => {
       try {
-        const d = await backend.load({ screenId: 'tracking', auth });
+        const d = await backend.load({ screenId: 'tracking', auth, context: { summary: true } });
         if (active) setTrackingData(d);
       } catch {
         if (active) setTrackingData({ status: { configured: true, online: false } });
@@ -1281,6 +1281,9 @@ function App() {
                 />
               )}
               <MobileAccess auth={auth} />
+              {!backend.paired && (
+                <SignedDocuments data={data} auth={auth} backend={backend} reload={() => setRefresh((n) => n + 1)} />
+              )}
               {!backend.paired && (
                 <Accounts backend={backend} auth={auth} data={data} reload={() => setRefresh((n) => n + 1)} />
               )}

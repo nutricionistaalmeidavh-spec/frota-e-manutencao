@@ -1,5 +1,7 @@
+import { writeLocks } from './write-locks.js';
 import { createWatch, signalState, eventBatches } from './watch.js';
 import { hardwareProfile, telemetry, warning, fingerprint, starterProfile, assertParked } from './hardware.js';
+import { trackingSummary } from './dashboard.js';
 import { createEntityRepository } from '../shared/core.mjs';
 const need = (x, msg) => {
   if (!x) throw Error(msg);
@@ -78,12 +80,8 @@ export function createTrackingService({ persistence, fleet, security, api = unav
   const links = createEntityRepository(persistence, { collection: 'tracking.links', idOf: (x) => x.assetId });
   const fences = createEntityRepository(persistence, { collection: 'tracking.geofences' });
   const associations = createEntityRepository(persistence, { collection: 'tracking.service-links' });
-  let queue = Promise.resolve();
-  const serial = (fn) => {
-    const p = queue.then(fn);
-    queue = p.catch(() => {});
-    return p;
-  };
+  const queues = writeLocks();
+  const serial = (i, fn) => queues(['vehicle:' + i.assetId], fn);
   const requireApi = async () => {
     const s = await api.status();
     if (!s.online) throw Error('Configure e inicie o Traccar antes de continuar.');
@@ -93,7 +91,12 @@ export function createTrackingService({ persistence, fleet, security, api = unav
 
   const watch = createWatch(persistence, api);
   let loading;
-  function load() {
+  /** `{ summary: true }` devolve só a contagem usada no painel, sem posições nem vínculos. */
+  async function load(context = {}) {
+    const result = await current();
+    return context?.summary ? { summary: trackingSummary(result) } : result;
+  }
+  function current() {
     if (!loading)
       loading = read().finally(() => {
         loading = null;
@@ -275,8 +278,17 @@ export function createTrackingService({ persistence, fleet, security, api = unav
     };
   }
   const actions = {
+    acknowledge: async (i, { actor } = {}) => {
+      if (!actor?.roles?.includes('admin')) throw Error('Somente administrador.');
+      const row = await persistence.getRecord('tracking.alerts', String(i.id));
+      if (!row) throw Error('Alerta inexistente.');
+      if (row.payload.ack) return row.payload.ack;
+      const ack = { at: new Date().toISOString(), by: actor.username };
+      await persistence.putRecord('tracking.alerts', row.id, { ...row.payload, ack }, { expectedVersion: row.version });
+      return ack;
+    },
     guard: (i) =>
-      serial(async () => {
+      serial(i, async () => {
         const r = await linkFor(i.assetId);
         if (!r.payload.active || typeof i.enabled !== 'boolean' || r.payload.deviceId !== i.deviceId)
           throw Error('Atualize o vínculo.');
@@ -290,7 +302,7 @@ export function createTrackingService({ persistence, fleet, security, api = unav
         return { enabled: i.enabled };
       }),
     manualRelease: (i, { actor } = {}) =>
-      serial(async () => {
+      serial(i, async () => {
         if (!actor?.roles?.includes('admin') || !security) throw Error('Administrador necessário.');
         await security.confirmPassword(actor, i.password);
         const link = (await linkFor(i.assetId)).payload;
@@ -329,7 +341,7 @@ export function createTrackingService({ persistence, fleet, security, api = unav
         .slice(0, 20);
     },
     starter: (i, { actor } = {}) =>
-      serial(async () => {
+      serial(i, async () => {
         const assetId = String(i.assetId ?? '');
         const action = ['inhibit', 'release'].includes(i.mode) ? i.mode : 'invalid';
         const audit = {
@@ -407,7 +419,7 @@ export function createTrackingService({ persistence, fleet, security, api = unav
       }),
 
     link: (i) =>
-      serial(async () => {
+      serial(i, async () => {
         const s = await requireApi(),
           assetId = String(i.assetId ?? '');
         const vehicle = need(await fleet.vehicles.get(assetId), 'Veículo não encontrado.').payload,
@@ -456,7 +468,7 @@ export function createTrackingService({ persistence, fleet, security, api = unav
         return { assetId, identifier: secret, serverUrl: s.publicUrl || '', deviceId: remote.id };
       }),
     revoke: (i) =>
-      serial(async () => {
+      serial(i, async () => {
         await requireApi();
         const r = await linkFor(i.assetId);
         if (!r.payload.active) return { revoked: true };
@@ -489,7 +501,7 @@ export function createTrackingService({ persistence, fleet, security, api = unav
       );
     },
     geofence: (i) =>
-      serial(async () => {
+      serial(i, async () => {
         await requireApi();
         const r = await linkFor(i.assetId);
         if (!r.payload.active) throw Error('Dispositivo revogado.');
@@ -532,7 +544,7 @@ export function createTrackingService({ persistence, fleet, security, api = unav
         }
       }),
     associate: (i) =>
-      serial(async () => {
+      serial(i, async () => {
         const r = await linkFor(i.assetId),
           order = need(
             await persistence.getRecord('commercial.service-orders', String(i.orderId ?? '')),

@@ -3,9 +3,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 
 const digest = (previous, data) => createHash('sha256').update(previous).update(data).digest('hex');
-export function openJournal(dir) {
-  const db = new DatabaseSync(join(dir, 'starter-audit.sqlite'));
-  db.exec('CREATE TABLE IF NOT EXISTS journal(seq INTEGER PRIMARY KEY,body TEXT NOT NULL,digest TEXT NOT NULL)');
+export function openJournal(dir, name = 'starter-audit.sqlite', readOnly = false) {
+  const db = new DatabaseSync(join(dir, name), { readOnly });
+  if (!readOnly)
+    db.exec('CREATE TABLE IF NOT EXISTS journal(seq INTEGER PRIMARY KEY,body TEXT NOT NULL,digest TEXT NOT NULL)');
   const latest = new Map();
   let previous = '';
   for (const row of db.prepare('SELECT * FROM journal ORDER BY seq').iterate()) {

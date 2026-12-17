@@ -2,11 +2,12 @@ import { createDossierService } from './dossier.js';
 import { exportDossier } from './dossier-export.js';
 import { createReportingCenter } from './reporting-center.js';
 import { buildReportData } from './reporting-data.js';
-import { PAGED_COLLECTIONS } from './ux-performance.js';
+import { PAGED_COLLECTIONS, PAGED_LEDGERS, pageLedger } from './ux-performance.js';
 import { companyIdentity, financeAsset, financialDate, reportFilter } from './refinements.js';
 import { createFieldService } from './field.js';
 import { quoteMinimum } from './analytics.js';
 import { createEconomics } from './economics.js';
+import { writeKeys, writeLocks } from './write-locks.js';
 import { createFleetImport } from './fleet-import.js';
 import { createLedger } from './ledger.js';
 import { createMaintenanceService } from './maintenance-service.js';
@@ -30,8 +31,6 @@ import { createOperationalServices } from './fleet-operations.js';
 const rows = (records) => records.map((x) => x.payload);
 const AUTOMATIC_ENTRY =
   /^(fuel:|maintenance:|commercial-income:|commercial-cost:|equipment-maintenance:|freight-income:)/;
-// Consultas que passam por ação, mas não alteram dados: ficam fora da trilha de auditoria.
-const UNAUDITED_ACTIONS = ['history', 'starterLog', 'export', 'orderHistory', 'preview', 'restore'];
 
 /** Composição dos serviços em telas. Regras de negócio ficam nos módulos importados acima. */
 export function createFleetMaintenancePresentation({
@@ -212,6 +211,7 @@ export function createFleetMaintenancePresentation({
     settings: {
       kind: 'settings',
       load: async () => ({
+        signed: await recovery?.signed?.status(),
         accounts: await security.accounts(),
         audit: rows(await queries.select('security-audit', { orderBy: 'at', desc: true, limit: 50 })),
         local: { mode: 'local-first', networkRequired: false },
@@ -219,6 +219,7 @@ export function createFleetMaintenancePresentation({
         backups: recovery ? await recovery.listBackups() : [],
       }),
       actions: {
+        signedDocument: (i, context) => recovery.signed.register(i, context),
         account: (i, { actor }) => security.changeAccount(i, actor),
         saveCompany: async (i) => {
           const old = await companyRepo.get('company');
@@ -245,7 +246,7 @@ export function createFleetMaintenancePresentation({
     services: { security, localRuntime, recovery },
   });
   const guard = createOperationGuard({ persistence, assertVehicle, blocked: field.blocked });
-  let writeQueue = Promise.resolve();
+  const writes = writeLocks();
   return Object.freeze({
     ...presentation,
     async load(screen, context = {}) {
@@ -253,13 +254,14 @@ export function createFleetMaintenancePresentation({
         const result = await persistence.pageRecords(PAGED_COLLECTIONS[screen], context.page);
         return { rows: result.rows, pagination: { total: result.total, offset: result.offset, limit: result.limit } };
       }
-      return presentation.load(screen, context);
+      const result = await presentation.load(screen, context);
+      return context.page && PAGED_LEDGERS.includes(screen) ? pageLedger(result.rows, context.page) : result;
     },
     action(screen, action, input, context) {
       const execute = async () => {
         await guard(screen, action, input ?? {});
         const result = await presentation.action(screen, action, input, context);
-        if (context?.actor && !UNAUDITED_ACTIONS.includes(action)) {
+        if (context?.actor) {
           const { username, roles } = context.actor;
           await persistence.putRecord(
             'security-audit',
@@ -278,10 +280,9 @@ export function createFleetMaintenancePresentation({
         }
         return result;
       };
-      if ((screen === 'tracking' && action !== 'link') || screen === 'reports') return execute();
-      const operation = writeQueue.then(execute);
-      writeQueue = operation.catch(() => {});
-      return operation;
+      if (screen === 'tracking' && ['history', 'starterLog', 'orderHistory', 'export'].includes(action))
+        return execute();
+      return writes(writeKeys(screen, action, input), execute);
     },
   });
 }

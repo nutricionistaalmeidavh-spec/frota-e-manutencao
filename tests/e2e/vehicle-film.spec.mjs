@@ -228,13 +228,11 @@ test('preparar banco da frota', async ({ page }) => {
     await page.getByRole('button', { name: 'Ver detalhes de ' + v.id }).click();
     const ficha = page.getByRole('region', { name: 'Ficha do veículo' });
     await ficha.getByText('Fotos do veículo (0)', { exact: true }).click();
-    await ficha
-      .getByLabel('Adicionar foto real')
-      .setInputFiles({
-        name: v.id + '.jpg',
-        mimeType: 'image/jpeg',
-        buffer: await readFile('qa-artifacts/film-photos/' + v.id + '.jpg'),
-      });
+    await ficha.getByLabel('Adicionar foto real').setInputFiles({
+      name: v.id + '.jpg',
+      mimeType: 'image/jpeg',
+      buffer: await readFile('qa-artifacts/film-photos/' + v.id + '.jpg'),
+    });
     await expect(ficha.getByRole('img', { name: 'Foto de ' + v.plate })).toBeVisible({ timeout: 15000 });
     await ficha.getByRole('tab', { name: 'Patrimônio' }).click();
     await ficha.getByRole('button', { name: 'Editar patrimônio e categoria' }).click();
@@ -315,15 +313,13 @@ test('preparar banco da frota', async ({ page }) => {
       await d.getByTestId('field-' + key).fill(value);
     await d.getByRole('button', { name: 'Confirmar criar' }).click();
     await expect(d).toHaveCount(0);
-    const row = page
-      .locator('tbody tr')
-      .filter({
-        hasText: [
-          'Içamento de vigas pré-moldadas',
-          'Posicionamento de estruturas metálicas',
-          'Montagem de módulos de concreto',
-        ][i],
-      });
+    const row = page.locator('tbody tr').filter({
+      hasText: [
+        'Içamento de vigas pré-moldadas',
+        'Posicionamento de estruturas metálicas',
+        'Montagem de módulos de concreto',
+      ][i],
+    });
     const open = () => row.getByRole('button', { name: /Ver detalhes/ }).click();
     for (const [action, confirmation] of [
       ['Autorizar OS', 'Confirmar autorizar os'],
@@ -663,13 +659,11 @@ test('gravar demonstração comercial e emitir relatórios', async ({ browser },
     begin('As planilhas que você já usa entram no sistema sem redigitar');
     await page.getByLabel(/O que você vai importar/).selectOption('fuelings');
     await page.getByLabel(/De qual caminhão é esta planilha/).selectOption('MUNCK-02');
-    await page
-      .locator('.drop-zone input[type=file]')
-      .setInputFiles({
-        name: 'CONTROLE DE COMBUSTIVEL - MUNCK 02.xlsx',
-        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        buffer: await planilhaCombustivel(),
-      });
+    await page.locator('.drop-zone input[type=file]').setInputFiles({
+      name: 'CONTROLE DE COMBUSTIVEL - MUNCK 02.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: await planilhaCombustivel(),
+    });
     await expect(page.locator('.import-summary')).toContainText('3 abas');
     await point(page.locator('.import-summary'));
     await pause(2800);

@@ -109,7 +109,10 @@ function memoryQueries(persistence) {
       return result;
     },
     async putMany(collection, items) {
-      for (const { id, payload } of items) await persistence.putRecord(collection, id, payload);
+      for (const { id, payload } of items) {
+        const expectedVersion = (await persistence.getRecord(collection, id))?.version ?? 0;
+        await persistence.putRecord(collection, id, payload, { expectedVersion });
+      }
     },
   };
 }

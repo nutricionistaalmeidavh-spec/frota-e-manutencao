@@ -33,7 +33,8 @@
     "release:certify": "npm run phase7 && npm run phase8:certify",
     "ci:release": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/artisys-release.ps1",
     "prepare:tracking": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-tracking.ps1",
-    "package:gps": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-gps.ps1"
+    "package:gps": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-gps.ps1",
+    "serve": "node runtime/service.mjs"
   },
   "dependencies": {
     "@mapbox/vector-tile": "^2.0.5",

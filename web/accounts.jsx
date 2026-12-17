@@ -72,3 +72,55 @@ export function Accounts({ backend, auth, data, reload }) {
     </section>
   );
 }
+
+export function SignedDocuments({ data, auth, backend, reload }) {
+  const [notice, setNotice] = useState('');
+  if (!data?.signed) return null;
+  return (
+    <section className="content-panel accounts">
+      <h2>Ativação offline e laudos</h2>
+      <p>
+        Instalação <code>{data.signed.installation}</code>
+      </p>
+      <p>O núcleo funciona sem ativação comercial. Um laudo registrado não habilita comandos de partida.</p>
+      {data.signed.records.map((r) => (
+        <p key={r.id}>
+          {r.id} ·{' '}
+          {r.valid ? 'Assinatura verificada · ' + r.name : 'Não validado. Confira a conexão, a validade e o vínculo.'}
+        </p>
+      ))}
+      <form
+        className="field-grid"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const form = e.currentTarget,
+            { kind, file } = Object.fromEntries(new FormData(form));
+          try {
+            if (!file.size || file.size > 65536) throw Error('Use um documento JSON de até 64 KB.');
+            const document = JSON.parse(await file.text());
+            await backend.action({ screenId: 'settings', action: 'signedDocument', input: { kind, document }, auth });
+            setNotice('Documento validado e registrado.');
+            form.reset();
+            reload();
+          } catch (err) {
+            setNotice(err.message);
+          }
+        }}
+      >
+        <label>
+          Documento
+          <select name="kind">
+            <option value="license">Licença local</option>
+            <option value="inspection">Laudo técnico</option>
+          </select>
+        </label>
+        <label>
+          Arquivo assinado
+          <input type="file" name="file" accept=".json" required />
+        </label>
+        <button className="secondary">Validar assinatura</button>
+      </form>
+      <p role="status">{notice}</p>
+    </section>
+  );
+}

@@ -17,3 +17,14 @@ if (process.env.FROTA_PUBLIC_KEY) {
     key.export({ type: 'spki', format: 'pem' }),
   );
 }
+for (const kind of ['license', 'inspection']) {
+  const pem = process.env['FROTA_' + kind.toUpperCase() + '_PUBLIC_KEY'];
+  if (!pem) continue;
+  const { createPublicKey } = await import('node:crypto');
+  const key = createPublicKey(pem.replaceAll('\\n', '\n'));
+  if (key.asymmetricKeyType !== 'ed25519') throw Error('Chave Ed25519 necessária');
+  await writeFile(
+    new URL('../electron/' + kind + '-public.pem', import.meta.url),
+    key.export({ type: 'spki', format: 'pem' }),
+  );
+}

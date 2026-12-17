@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ports, starterProfile } from '../src/hardware.js';
 
-export function FleetWatch({ history = [], rows, filter, setFilter, select }) {
+export function FleetWatch({ acknowledge, history = [], rows, filter, setFilter, select }) {
   const alarms = rows.filter((r) => r.payload.alert);
   const recent = history.map((x) => ({
     ...x,
@@ -36,7 +36,18 @@ export function FleetWatch({ history = [], rows, filter, setFilter, select }) {
           <summary>Últimos alertas ({recent.length})</summary>
           {recent.map((x) => (
             <p key={x.key}>
-              {new Date(x.at).toLocaleString('pt-BR')} · {x.plate} · {x.alert}
+              {new Date(x.at).toLocaleString('pt-BR')} · {x.plate} · {x.alert}{' '}
+              {x.ack ? (
+                <small>
+                  Visto por {x.ack.by} em {new Date(x.ack.at).toLocaleString('pt-BR')}
+                </small>
+              ) : (
+                acknowledge && (
+                  <button type="button" className="secondary" onClick={() => acknowledge(x)}>
+                    Reconhecer alerta
+                  </button>
+                )
+              )}
             </p>
           ))}
         </details>
@@ -184,6 +195,9 @@ export function Hardware({ asset, linked: p, control, call, run, busy, setNotice
       {starterProfile(p) && control && (
         <details>
           <summary>Controle de partida e auditoria</summary>
+          <p>
+            Para o laudo, informe o veículo {asset}, dispositivo {p.deviceId} e início do vínculo {p.linkedAt}.
+          </p>
 
           {control.commissioned !== false && !canRequest && (
             <p>É preciso receber velocidade zero, ignição desligada e ausência de movimento.</p>

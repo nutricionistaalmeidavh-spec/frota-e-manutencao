@@ -76,6 +76,7 @@ jobs:
         shell: powershell
         timeout-minutes: 6
         run: |
+          & vendor/tracking/tracking-service.ps1 -Action renew
           & vendor/tracking/tracking-service.ps1 -Action hardware
           foreach ($port in @(5023,5027)) {
             $sockets=Get-NetTCPConnection -State Listen -LocalPort $port

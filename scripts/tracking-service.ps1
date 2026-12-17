@@ -1,4 +1,4 @@
-param([ValidateSet('install','start','stop','tunnel','tunnel-stop','backup','restore','retention','hardware','phones')][string]$Action='install',[int]$RetentionDays=0,[switch]$ConfirmRetention,[string]$RestoreFile='',[switch]$ConfirmRestore)
+param([ValidateSet('install','start','stop','tunnel','tunnel-stop','backup','restore','retention','hardware','phones','renew')][string]$Action='install',[int]$RetentionDays=0,[switch]$ConfirmRetention,[string]$RestoreFile='',[switch]$ConfirmRestore)
 function Sha256([string]$Path) { $h=[Security.Cryptography.SHA256]::Create();$s=[IO.File]::OpenRead([IO.Path]::GetFullPath($Path));try{return ([BitConverter]::ToString($h.ComputeHash($s))).Replace('-','').ToLowerInvariant()}finally{$s.Dispose();$h.Dispose()} }
 $ErrorActionPreference='Stop'
 $principal=[Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
@@ -77,6 +77,11 @@ function ProvisionGps {
  if($account.administrator -or !$account.limitCommands){throw 'Permissoes GPS incorretas'}
  $credential=New-Object System.Management.Automation.PSCredential($email,(ConvertTo-SecureString $password -AsPlainText -Force))
  $credential | Export-Clixml -Path (Join-Path $data 'api-fleet.xml')
+ RenewToken
+}
+function RenewToken {
+ WaitApi
+ $credential=Import-Clixml (Join-Path $data 'api-fleet.xml')
  $session=LoginGps $credential
  $token=Invoke-RestMethod "$api/session/token" -WebSession $session -Method Post -Body @{expiration=[DateTime]::UtcNow.AddYears(1).ToString('yyyy-MM-ddTHH:mm:ssZ')}
  $safe=ConvertFrom-SecureString (ConvertTo-SecureString $token -AsPlainText -Force)
@@ -246,6 +251,7 @@ elseif($Action -eq 'tunnel'){
  StartIfStopped $tunnelService
 }
 elseif($Action -eq 'tunnel-stop'){StopIfRunning $tunnelService;Set-Service $tunnelService -StartupType Disabled}
+elseif($Action -eq 'renew'){RenewToken}
 elseif($Action -eq 'backup'){
  StartIfStopped $pgService
  $path=Join-Path $data ('backups\tracking-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'.dump')

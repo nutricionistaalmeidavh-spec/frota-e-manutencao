@@ -1,4 +1,5 @@
 import { createPrivateGps } from '../runtime/private-gps.mjs';
+import { diagnostics } from '../runtime/diagnostics.mjs';
 import { safeStorage } from 'electron';
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -18,7 +19,7 @@ export function createDesktopTracking({ dataDir, resourceDir }) {
       windowsHide: true,
       timeout: 10000,
     });
-    await configure({ token: stdout.trim() });
+    await configure({ token: stdout.trim(), publicUrl: (await getConfig()).publicUrl });
   }
   const file = join(dataDir, 'tracking-config.json'),
     script = join(resourceDir, 'tracking-service.ps1');
@@ -40,7 +41,7 @@ export function createDesktopTracking({ dataDir, resourceDir }) {
     }
   }
   async function configure(input) {
-    const config = validateTrackingConfig(input);
+    const config = validateTrackingConfig({ ...input, token: input.token || (await getConfig()).token });
     if (!safeStorage.isEncryptionAvailable())
       throw Error('O Windows não disponibilizou armazenamento seguro de credenciais.');
     const candidate = createTraccarClient({ getConfig: async () => config });
@@ -77,6 +78,7 @@ export function createDesktopTracking({ dataDir, resourceDir }) {
   }
   let running = false;
   async function serviceControl(action) {
+    if (action === 'diagnose') return diagnostics(api, relay);
     if (action === 'status') return { ...(await status()), relay: relay.status() };
     if (
       process.platform !== 'win32' ||
@@ -91,6 +93,7 @@ export function createDesktopTracking({ dataDir, resourceDir }) {
         'retention',
         'hardware',
         'phones',
+        'renew',
       ].includes(action)
     )
       throw Error('Operação não permitida.');
@@ -105,7 +108,7 @@ export function createDesktopTracking({ dataDir, resourceDir }) {
         literal(arg) +
         ' -Verb RunAs -Wait -PassThru; exit $p.ExitCode';
       await exec(ps, ['-NoProfile', '-NonInteractive', '-Command', command], { windowsHide: true, timeout: 900000 });
-      if (action === 'install') await importProvisioned();
+      if (['install', 'renew'].includes(action)) await importProvisioned();
       if (action === 'phones') await relay.change(null);
       cachedStatus = null;
       return status();
@@ -122,6 +125,7 @@ export function createDesktopTracking({ dataDir, resourceDir }) {
   const api = createTraccarClient({ getConfig, configure, serviceControl, approveStarter });
   return Object.freeze({
     api,
+    getConfig,
     relay,
     configure: async (input) => {
       await configure(input);

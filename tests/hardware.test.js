@@ -28,7 +28,7 @@ async function setup() {
   const security = createSecurityService(persistence);
   const actor = await security.bootstrapUser({ id: 'admin1', username: 'a', password });
   const vehicle = { payload: { assetId: 'V', plate: req.plate } };
-  const vehicles = { get: async () => vehicle, list: async () => [vehicle] };
+  const vehicles = { get: async () => vehicle, list: async () => [vehicle], plates: async () => [vehicle.payload] };
   const now = new Date().toISOString();
   const pos = {
     id: 5,

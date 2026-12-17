@@ -167,7 +167,7 @@ export function createMobileAccess({ dataDir, distDir, backend, storage }) {
                 !METHODS.has(method) ||
                 (method === 'action' &&
                   (typeof params?.action !== 'string' ||
-                    ['starter', 'manualRelease', 'account'].includes(params.action)))
+                    ['starter', 'manualRelease', 'account', 'signedDocument'].includes(params.action)))
               )
                 return replyError(res, 403, 'Operacao nao permitida.');
               const result = await backend[method](params, 'mobile:' + req.socket.remoteAddress);

@@ -42,6 +42,24 @@ export const PAGED_COLLECTIONS = Object.freeze({
   'freight-routes': 'freight.routes',
   'freight-contracts': 'freight.contracts',
 });
+// Listas derivadas de várias coleções: calculadas no servidor, entregues por página com os totais.
+export const PAGED_LEDGERS = Object.freeze(['finance', 'payables', 'receivables', 'freight-receivables']);
+export function pageLedger(rows, options) {
+  const { limit, offset, search } = pageOptions(options),
+    found = searchRows(rows, search),
+    start = Math.min(offset, Math.max(0, Math.floor((found.length - 1) / limit) * limit)),
+    totals = { incomeMinor: 0, expenseMinor: 0, balanceMinor: 0 };
+  for (const { payload: p } of rows) {
+    if (p.direction === 'income') totals.incomeMinor += p.amountMinor;
+    else if (p.direction === 'expense') totals.expenseMinor += p.amountMinor;
+    totals.balanceMinor += p.balanceMinor ?? 0;
+  }
+  return {
+    rows: found.slice(start, start + limit),
+    totals,
+    pagination: { total: found.length, offset: start, limit },
+  };
+}
 export function lookupDependencies(screen, action) {
   if (screen === 'fleet-import' || (screen === 'reports' && ['csv', 'issue'].includes(action))) return ['fleet'];
   if (screen === 'freights' && action === 'create') return ['freight-routes', 'freight-contracts'];

@@ -32,12 +32,17 @@ else
     const backupDir = join(dataDir, 'backups');
     host = await createStandaloneHost({ dataDir, backupDir, trackingApi: tracking.api });
     let lastNotice = 0;
-    stopSupervisor = supervise(host, backupDir, (body) => {
-      if (Date.now() - lastNotice > 300000 && Notification.isSupported()) {
-        lastNotice = Date.now();
-        new Notification({ title: 'ArtiSys Frota', body }).show();
-      }
-    });
+    stopSupervisor = supervise(
+      host,
+      backupDir,
+      (body) => {
+        if (Date.now() - lastNotice > 300000 && Notification.isSupported()) {
+          lastNotice = Date.now();
+          new Notification({ title: 'ArtiSys Frota', body }).show();
+        }
+      },
+      tracking.getConfig,
+    );
     mobileController = createMobileAccess({
       storage: safeStorage,
       dataDir: join(app.getPath('userData'), 'data'),

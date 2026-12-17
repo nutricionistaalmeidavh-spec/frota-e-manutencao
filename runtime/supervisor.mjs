@@ -1,5 +1,6 @@
-import { copyFile, readdir, rm, readFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import { watchStream } from './gps-stream.mjs';
+import { readdir, rm } from 'node:fs/promises';
+import { exportSet } from './backup-set.mjs';
 import { join } from 'node:path';
 
 export async function dailyBackup(host, dir, now = new Date()) {
@@ -10,36 +11,29 @@ export async function dailyBackup(host, dir, now = new Date()) {
     .sort()
     .reverse();
   for (const n of names.slice(14)) {
-    await rm(join(dir, n));
-    await rm(join(dir, n + '.sha256'), { force: true });
+    for (const suffix of ['.sqlite', '.journal', '.sqlite.sha256', '.journal.sha256', '.json']) {
+      await rm(join(dir, n.slice(0, -7) + suffix), { force: true });
+    }
   }
-  const file = join(dir, id + '.sqlite');
-  const expected = (await readFile(file + '.sha256', 'utf8')).trim();
-  if (
-    createHash('sha256')
-      .update(await readFile(file))
-      .digest('hex') !== expected
-  )
-    throw Error('Falha na verificação do backup');
-  const external = process.env.ARTISYS_FROTA_BACKUP_DIR;
-  if (external && external !== dir) {
-    const target = join(external, id + '.sqlite');
-    const digest = async (path) =>
-      createHash('sha256')
-        .update(await readFile(path))
-        .digest('hex');
-    if ((await digest(target).catch(() => null)) !== expected) await copyFile(file, target);
-    if ((await digest(target)) !== expected) throw Error('Falha na cópia externa');
-    await copyFile(file + '.sha256', target + '.sha256');
-  }
+  await exportSet(dir, process.env.ARTISYS_FROTA_BACKUP_DIR || dir, id);
   return id;
 }
-export function supervise(host, dir, notify) {
+export function supervise(host, dir, notify, getConfig) {
   let stopped = false,
     timer,
     backupTimer,
     lastAlert;
+  let pending = false,
+    working = false;
   async function poll() {
+    if (stopped) return;
+    if (working) {
+      pending = true;
+      return;
+    }
+    clearTimeout(timer);
+    working = true;
+    const started = Date.now();
     try {
       const data = await host.presentation.load('tracking');
       if (data.error) notify(data.error);
@@ -51,7 +45,11 @@ export function supervise(host, dir, notify) {
     } catch (e) {
       notify(e.message);
     }
-    if (!stopped) timer = setTimeout(poll, 10000);
+    working = false;
+    // Com muitos rastreadores o fluxo acorda sem parar: a pausa acompanha o custo da leitura.
+    const pause = Math.max(250, (Date.now() - started) * 4);
+    if (!stopped) timer = setTimeout(poll, pending ? pause : 10000);
+    pending = false;
   }
   async function backup() {
     try {
@@ -61,10 +59,12 @@ export function supervise(host, dir, notify) {
     }
     if (!stopped) backupTimer = setTimeout(backup, 3600000);
   }
+  const unsubscribe = getConfig ? watchStream(getConfig, poll) : null;
   void poll();
   void backup();
   return () => {
     stopped = true;
+    unsubscribe?.();
     clearTimeout(timer);
     clearTimeout(backupTimer);
   };

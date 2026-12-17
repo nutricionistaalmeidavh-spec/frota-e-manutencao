@@ -55,6 +55,7 @@ test('device association is unique, secrets are not in list, revoke retains hist
   const vehicles = {
     get: async (id) => (id === 'V' ? { payload: { assetId: id, plate: 'ABC1D23' } } : null),
     list: async () => [{ payload: { assetId: 'V', plate: 'ABC1D23' } }],
+    plates: async () => [{ assetId: 'V', plate: 'ABC1D23' }],
   };
   const devices = [];
   let n = 0;

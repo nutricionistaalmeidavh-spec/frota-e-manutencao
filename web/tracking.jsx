@@ -212,6 +212,7 @@ export function TrackingWorkspace({ backend, auth, initial }) {
     setOrderId('');
     setOrderFence('');
   };
+  const [diagnosis, setDiagnosis] = useState(null);
   const serviceAction = (action) => run(() => control.service(auth, action));
   return (
     <section className="content-panel tracking-workspace">
@@ -285,7 +286,7 @@ export function TrackingWorkspace({ backend, auth, initial }) {
             <label>
               Token Traccar
               <input
-                required
+                required={!status.configured}
                 type="password"
                 autoComplete="off"
                 value={token}
@@ -301,7 +302,7 @@ export function TrackingWorkspace({ backend, auth, initial }) {
                 onChange={(e) => setPublicUrl(e.target.value)}
               />
             </label>
-            <button className="primary" disabled={busy || !token}>
+            <button className="primary" disabled={busy || (!token && !status.configured)}>
               Salvar conexão
             </button>
           </form>
@@ -368,6 +369,47 @@ export function TrackingWorkspace({ backend, auth, initial }) {
               </form>
             </details>
           )}
+          <div className="tracking-actions">
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() => run(async () => setDiagnosis(await control.service(auth, 'diagnose')))}
+            >
+              Diagnosticar GPS
+            </button>
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() => {
+                if (confirm('Gerar e salvar novo token da conta de operação local?'))
+                  run(async () => {
+                    await control.service(auth, 'renew');
+                    setNotice('Token renovado para a instalação local.');
+                  });
+              }}
+            >
+              Renovar token local
+            </button>
+          </div>
+          {diagnosis && (
+            <section role="status">
+              <h4>Diagnóstico local</h4>
+              <p>{diagnosis.online ? 'API autenticada' : 'Confira os serviços e o token da conta de operação.'}</p>
+              {diagnosis.protocols.map((p) => (
+                <p key={p.port}>
+                  {p.protocol.toUpperCase()} · TCP {p.port} ·{' '}
+                  {p.listening ? 'porta local ativa' : 'ative os protocolos físicos'} · {p.received} dispositivos com
+                  posição válida
+                </p>
+              ))}
+              <p>
+                {diagnosis.relay.config
+                  ? 'Conexões na rede privada: ' + diagnosis.relay.connections
+                  : 'Entrada privada desativada.'}{' '}
+                A porta local ativa não comprova comunicação pela rede da operadora.
+              </p>
+            </section>
+          )}
           <p>
             URL atual: {status.publicUrl || 'não definida'}. Cloudflare opcional: crie um túnel exclusivo com origem
             HTTP 127.0.0.1:5055, sem cache ou desafio interativo; use rate limit por IP. Nunca publique o painel.
@@ -424,6 +466,7 @@ export function TrackingWorkspace({ backend, auth, initial }) {
         </div>
       </div>
       <FleetWatch
+        acknowledge={admin ? (x) => run(() => call('acknowledge', { id: x.id, assetId: x.assetId })) : null}
         history={data?.alertHistory}
         rows={rows}
         filter={filter}
