@@ -25,7 +25,7 @@ test('ExcelJS permanece na 4.4.0 com glob.sync funcional nas duas dependências'
   assert.deepEqual(glob.sync('*.json',{cwd:'branding'}),['brand.json'])
  }
 })
-test('laudo e licença offline vinculam instalação e finalidade e recusam firmware distinto',async()=>{
+test('laudos vinculam instalação e finalidade e recusam firmware distinto',async()=>{
  const {privateKey,publicKey}=generateKeyPairSync('ed25519')
  const key=publicKey.export({format:'pem',type:'spki'})
  const linkedAt='2025-01-01T00:00:00Z'
@@ -46,7 +46,7 @@ test('laudo e licença offline vinculam instalação e finalidade e recusam firm
  assert.throws(()=>validateDocument(doc,'inspection',key,'B'))
  assert.throws(()=>validateDocument({...doc,data:'AAAA'},'inspection',key,'A'))
  assert.throws(()=>validateDocument(doc,'inspection',key,'A',Date.parse('2100-01-01')))
- assert.equal(validateDocument(issue({...item,kind:'license',holder:'QA'}),'license',key,'A').holder,'QA')
+ assert.throws(()=>validateDocument(issue({...item,kind:'license',holder:'QA'}),'license',key,'A'))
 })
 test('processo independente mantém banco exclusivo e serve HTTPS sem Electron',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'svc-'))

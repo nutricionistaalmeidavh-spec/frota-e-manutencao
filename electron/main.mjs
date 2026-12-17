@@ -1,3 +1,5 @@
+import {commercialLicense,licensedBackend} from '../runtime/commercial-license.mjs'
+import {readFile} from 'node:fs/promises'
 import {supervise} from '../runtime/supervisor.mjs';
 import {app,BrowserWindow,ipcMain,Tray,Menu,Notification,safeStorage} from 'electron';
 import {join,dirname} from 'node:path';
@@ -21,6 +23,16 @@ else app.whenReady().then(async()=>{
   const tracking=createDesktopTracking({dataDir,resourceDir:app.isPackaged?join(process.resourcesPath,'tracking'):join(here,'../vendor/tracking')});
   const backupDir=join(dataDir,'backups')
   host=await createStandaloneHost({dataDir,backupDir,trackingApi:tracking.api});
+  const pkg=JSON.parse(await readFile(join(app.getAppPath(),'package.json'),'utf8'))
+  const license=commercialLicense({root:dataDir,required:pkg.frotaEdition==='commercial',storage:safeStorage})
+  const backend=licensedBackend(host.backend,license)
+  if(license.required){
+   for(const method of ['status','activate'])ipcMain.handle('artisys:license:'+method,(event,input)=>{
+    if(event.sender!==window?.webContents||event.senderFrame!==event.sender.mainFrame||!event.senderFrame.url.startsWith('file:'))
+     throw Error('Ative no computador principal.')
+    return license[method](input)
+   })
+  }
   let lastNotice=0
   stopSupervisor=supervise(host,backupDir,body=>{
    if(Date.now()-lastNotice>300000&&Notification.isSupported()){
@@ -28,8 +40,8 @@ else app.whenReady().then(async()=>{
     new Notification({title:'ArtiSys Frota',body}).show()
    }
   },tracking.getConfig)
-  mobileController=createMobileAccess({storage:safeStorage,dataDir:join(app.getPath('userData'),'data'),distDir:join(here,'../dist'),backend:host.backend});
-  const requireDesktopSession=async(auth)=>{if(!auth?.sessionId||!auth?.token)throw Error('Entre no Windows para liberar o celular.');const session=await host.backend.validate(auth);if(!session?.user?.roles?.includes('admin'))throw Error('Somente administradores podem ativar acesso pelo celular.')};
+  mobileController=createMobileAccess({storage:safeStorage,dataDir:join(app.getPath('userData'),'data'),distDir:join(here,'../dist'),backend});
+  const requireDesktopSession=async(auth)=>{if(!auth?.sessionId||!auth?.token)throw Error('Entre no Windows para liberar o celular.');const session=await backend.validate(auth);if(!session?.user?.roles?.includes('admin'))throw Error('Somente administradores podem ativar acesso pelo celular.')};
   ipcMain.handle('artisys:tracking:relay',async(_e,{auth,input})=>{
     await requireDesktopSession(auth)
     await tracking.relay.change(input)
@@ -41,8 +53,8 @@ else app.whenReady().then(async()=>{
 
   for(const name of ['status','start','newCode','stop'])ipcMain.handle('artisys:mobile:'+name,async(_event,{auth})=>{await requireDesktopSession(auth);return mobileController[name]()});
   for(const n of ['describe','authState','bootstrap','recover','login','validate','logout','load','action'])
-    ipcMain.handle(`artisys:${n}`,(_e,p)=>host.backend[n](p));
-  window=new BrowserWindow({width:1440,height:900,minWidth:1024,minHeight:680,show:false,webPreferences:{preload:join(here,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+    ipcMain.handle(`artisys:${n}`,(_e,p)=>backend[n](p));
+  window=new BrowserWindow({width:1440,height:900,minWidth:1024,minHeight:680,show:false,webPreferences:{additionalArguments:license.required?['--frota-commercial']:[],preload:join(here,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
   await registerUpdater({
     app,ipcMain,getWindow:()=>window,
     prepareInstall:async()=>{

@@ -31,7 +31,9 @@ jobs:
       - name: Testar jornadas reais e interface
         run: npm run qa:web
       - name: Validar empacotamento Windows
-        run: npm run build:win
+        run: npm run build:win:commercial
+      - name: Conferir edição gravada no pacote comercial
+        run: node -e "const asar=require('@electron/asar');const pkg=JSON.parse(asar.extractFile('release/win-unpacked/resources/app.asar','package.json'));require('node:assert/strict').equal(pkg.frotaEdition,'commercial')"
       - name: Conferir limite de tamanho do instalador base
         shell: pwsh
         run: |

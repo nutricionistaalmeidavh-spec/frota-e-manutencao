@@ -26,6 +26,7 @@
     "phase7": "node tooling/phase7-cutover.mjs",
     "phase8:certify": "node tooling/certify-release.mjs",
     "cutover:verify": "npm run phase5 && npm run compat:legacy && npm run build:win",
+    "build:win:commercial": "npm run build:web && electron-builder --win nsis --x64 --publish never -c.extraMetadata.frotaEdition=commercial",
     "build:win": "npm run build:web && electron-builder --win nsis --x64 --publish never",
     "release:win": "npm run phase5 && npm run phase6",
     "release:certify": "npm run phase7 && npm run phase8:certify",

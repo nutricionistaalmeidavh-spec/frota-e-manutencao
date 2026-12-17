@@ -87,6 +87,12 @@ Para reunir as cópias, configure `ARTISYS_FROTA_BACKUP_DIR` e mantenha ali o du
 
 ## Documentos offline
 
-Configure chaves públicas Ed25519 PEM distintas nas variáveis de build `FROTA_LICENSE_PUBLIC_KEY` e `FROTA_INSPECTION_PUBLIC_KEY`. O emissor guarda a chave privada fora do aplicativo e executa `node tooling/sign-document.mjs entrada.json privada.pem documento.json`. Importe o resultado como administrador nas configurações. A licença é opcional.
+Configure a chave pública Ed25519 PEM de laudos na variável de build `FROTA_INSPECTION_PUBLIC_KEY`. O emissor guarda a chave privada fora do aplicativo e executa `node tooling/sign-document.mjs entrada.json privada.pem documento.json`. Importe o resultado como administrador nas configurações.
 
-O JSON contém product (fleet-maintenance), kind (license ou inspection), installation (ID exibido), issuer, id e issuedAt em ISO 8601. Para licença, inclua holder e, se aplicável, expiresAt. Para laudo, inclua expiresAt, technician, vehicleId, deviceId, imeiSha256, linkedAt, model (FMB920) e firmware conforme o dispositivo. Em tests, registre identity, stationary, ignition, wiring, response, powerLoss, signalLoss e manualRelease como verdadeiros somente após aprovação em bancada. Troca de vínculo ou firmware invalida a correspondência. A assinatura não libera comandos físicos.
+O JSON contém product (fleet-maintenance), kind (inspection), installation (ID exibido), issuer, id e issuedAt em ISO 8601. Inclua expiresAt, technician, vehicleId, deviceId, imeiSha256, linkedAt, model (FMB920) e firmware conforme o dispositivo. Em tests, registre identity, stationary, ignition, wiring, response, powerLoss, signalLoss e manualRelease como verdadeiros somente após aprovação em bancada. Troca de vínculo ou firmware invalida a correspondência. A assinatura não libera comandos físicos.
+
+## Licenciamento comercial
+
+O build livre (npm run build:win) e o servidor autônomo permanecem independentes da Central. O workflow de entrega usa npm run build:win:commercial, com a edição gravada no pacote. Antes de distribuir, publique o relay /welcome-frota e o Worker da Central com FROTA habilitado. No painel habitual, selecione ArtiSys Frota, informe e-mail e validade (em branco para vitalícia). Para clientes existentes que migrarem para a edição comercial, emita o código antes da atualização. A ativação preserva dados e contas locais.
+
+A primeira ativação requer internet no computador principal. O código de seis dígitos vale 48 horas e é de uso único. O comprovante fica protegido pelo Windows fora do banco. O aplicativo consulta o status ao iniciar e a cada 15 minutos durante o uso. Falhas de rede preservam a última licença ativa até o vencimento e geram nova tentativa após um minuto. Uma suspensão passa a valer ao ser confirmada online. Em caso de formatação, reemita o código na licença existente. A Central não recebe dados operacionais da frota.

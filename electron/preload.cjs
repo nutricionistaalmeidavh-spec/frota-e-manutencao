@@ -15,4 +15,8 @@ const updates=Object.freeze({
 });
 const mobile=Object.freeze(Object.fromEntries(['status','start','newCode','stop'].map(name=>[name,auth=>ipcRenderer.invoke('artisys:mobile:'+name,{auth})])));
 const tracking=Object.freeze({commissioned:false,relay:(auth,input)=>ipcRenderer.invoke('artisys:tracking:relay',{auth,input}),configure:(auth,input)=>ipcRenderer.invoke('artisys:tracking:configure',{auth,input}),service:(auth,action)=>ipcRenderer.invoke('artisys:tracking:service',{auth,action})});
-contextBridge.exposeInMainWorld('artisys',Object.freeze({...backend,updates,mobile,tracking}));
+const license=process.argv.includes('--frota-commercial')?Object.freeze({
+ status:()=>ipcRenderer.invoke('artisys:license:status'),
+ activate:input=>ipcRenderer.invoke('artisys:license:activate',input)
+}):null;
+contextBridge.exposeInMainWorld('artisys',Object.freeze({...backend,license,updates,mobile,tracking}));
