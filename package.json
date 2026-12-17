@@ -44,7 +44,8 @@
     "qrcode.react": "4.2.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
-    "selfsigned": "^3.0.1"
+    "selfsigned": "^3.0.1",
+    "ws": "8.23.3"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",
@@ -97,6 +98,9 @@
     },
     "electron-updater": {
       "semver": "7.8.6"
+    },
+    "archiver-utils": {
+      "glob": "14.0.6"
     }
   }
 }

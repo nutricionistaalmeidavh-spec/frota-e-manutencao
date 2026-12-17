@@ -1,0 +1,27 @@
+name: Regressão PDF Windows
+on:
+  pull_request:
+    branches: [main]
+    paths: ['package*.json', 'web/**', 'tests/e2e/expansion.spec.mjs', '.github/workflows/pdf-regression.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  repeat:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm audit --omit=dev --audit-level=moderate
+      - run: npm run build:web
+      - run: npx playwright install chromium
+      - run: npx playwright test tests/e2e/expansion.spec.mjs --repeat-each=30 --workers=2 --retries=0
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdf-traces
+          path: test-results/
