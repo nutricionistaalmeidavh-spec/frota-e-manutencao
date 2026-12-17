@@ -3,7 +3,7 @@
 ## Arquitetura
 - Banco operacional SQLite inalterado; apenas vínculo canônico veículo/dispositivo, cercas e associação de OS.
 - Traccar 6.18.1 + Temurin Java 21 + PostgreSQL 17 (porta 55432), serviço Windows separado. Instalação opcional, exige elevação do Windows. O software continua funcionando sem os serviços.
-- Apenas OsmAnd HTTP (5055, loopback), API REST (8082, loopback), PostgreSQL (55432, loopback). Nenhuma porta de entrada aberta no firewall. Nenhum geocoder pago.
+- Por padrão, OsmAnd HTTP (5055, loopback), API REST (8082, loopback), PostgreSQL (55432, loopback). Nenhuma porta de entrada aberta no firewall. Nenhum geocoder pago.
 - MapLibre + arquivo PMTiles Protomaps local selecionado pelo usuário. Sem mapa-base não há ruas: coordenadas/traçado em fundo neutro. Obtenha um recorte de sua região com a ferramenta open-source PMTiles/Protomaps, conserve a atribuição OpenStreetMap e a licença ODbL. Nenhum mapa é baixado silenciosamente.
 - Identificador aleatório de 128 bits é um segredo compartilhado, não autenticação forte. Revogação troca o identificador e desabilita o dispositivo. Não publicar coordenadas ou segredos em logs, prints ou chamados.
 - Integração REST consultada a cada 5 s. Não altera odômetro nem horímetro. Posições em atraso são indicadas.
@@ -44,3 +44,36 @@ Instale o CLI open source PMTiles (https://github.com/protomaps/go-pmtiles/relea
 - **Tracking integration Linux**: Docker Compose descartável, Traccar 6.18.1 e PostgreSQL 17.12; API real, cinco veículos, históricos, cercas, exportação, revogação e hodômetro. Execute localmente com `docker compose -f qa/tracking-compose.yml up -d`, `node tooling/qa-tracking-real.mjs` (Node 22), e `docker compose -f qa/tracking-compose.yml down -v`. Nunca execute contra uma instância produtiva. Portas publicadas exclusivamente no loopback; as credenciais fixas são descartáveis e restritas ao container de teste.
 - **Tracking runtime Windows**: valida pacotes versionados, instalação real dos serviços, autenticação e ingestão de uma posição, listeners locais, backup e retenção. O log distingue extração de cada pacote, initdb, registro e início de cada serviço.
 - Ambos admitem execução independente pelo workflow_dispatch. Reexecute somente o job que falhou no mesmo commit; após mudar código, execute o check correspondente no novo commit. A publicação em main exige os dois checks de rastreamento, além do QA/empacotamento existente. A instalação do Windows não é necessária para executar os testes de integração no Linux. Não há dependência Docker na aplicação distribuída.
+
+## Rastreador físico e central da frota
+
+O serviço continua opcional. Faça os backups SQLite e GPS antes de mudar o serviço. No computador Windows principal, entre como administrador em Rastreamento → Configuração do rastreamento. Ative GT06 e Teltonika e confirme o reinício do Traccar. A opção de retorno ao modo celular desliga os dois protocolos físicos sem excluir vínculos. O instalador mantém OsmAnd.
+
+| Perfil | Destino local TCP | Identificador |
+| --- | --- | --- |
+| GT06 | 127.0.0.1:5023 | IMEI de 15 dígitos |
+| Teltonika | 127.0.0.1:5027 | IMEI de 15 dígitos |
+
+Confira o [catálogo do Traccar](https://www.traccar.org/devices/) e o manual do firmware. Equipamentos que transmitem número de série ou IMEI truncado precisam de outro perfil. As portas aceitam tráfego local. Para uso em campo, a rede privada do cliente precisa encaminhar TCP ao destino correspondente no host. Por exemplo, use um proxy TCP autogerenciado nessa rede. O IMEI identifica o equipamento e pode ser falsificado. Não exponha o protocolo em rede pública, nem o painel ou o banco. O túnel HTTP do celular não encaminha esses protocolos.
+
+Selecione o veículo e abra **Configurar rastreador físico**. Escolha o protocolo, confirme o destino e informe fabricante, modelo e IMEI. O Traccar recebe o identificador completo. A lista mostra o sufixo. Confira no veículo o primeiro ponto, a hora, a placa e os estados de ignição e movimento antes de aceitar a instalação. Dados não reportados aparecem como traço. Volts e percentual de carga são grandezas diferentes.
+
+A central filtra mapa e lista. Ative a vigilância ao estacionar e desative antes da viagem autorizada. Movimento, ignição, possível reboque, divergência de protocolo e alarmes reconhecidos aparecem na consulta da posição mais recente. A tela retém até 50 ocorrências da sessão, agrupadas por dispositivo e tipo por um minuto. O modo de vigilância persiste no SQLite. Os alertas dependem da tela aberta e podem perder eventos entre consultas. Não há envio externo ou garantia de monitoramento contínuo.
+
+## Partida em homologação
+
+O controle vem desativado até a aprovação técnica local. O único perfil previsto é Teltonika FMB920 com Traccar 6.18.1, saída 1 dedicada exclusivamente à inibição da próxima partida e lógica ativa para inibir. A instalação precisa garantir por hardware que o motor em funcionamento nunca será interrompido. Não utilize em circuitos de combustível, ignição ou alimentação. Rejeite qualquer instalação cuja função, polaridade, comportamento de emergência ou recuperação manual sejam desconhecidos. GT06 e celulares não recebem comandos.
+
+O responsável técnico deve verificar a identificação física e validar com carga de teste em bancada, veículo imobilizado e procedimento de liberação independente. Após essa inspeção, o administrador registra no diretório protegido de dados do serviço, em ProgramData/ArtiSys Tracking, o arquivo starter-ID.json, substituindo ID pelo identificador numérico do dispositivo no Traccar. O documento JSON deve conter os campos seguintes.
+
+| Campo | Conteúdo |
+| --- | --- |
+| deviceId | Número do dispositivo |
+| profile | FMB920-starter-only-v1 |
+| imeiSha256 | SHA-256 hexadecimal minúsculo dos 15 dígitos ASCII, sem quebra de linha |
+
+Mantenha o arquivo sob controle administrativo, remova a aprovação na troca de equipamento e revise após restaurar backups. O arquivo registra uma decisão humana. O aplicativo não valida a instalação elétrica. Não conceda a outros usuários permissão para enviar comandos pelo painel Traccar.
+
+No desktop, informe operação, placa e senha administrativa e confirme a elevação no Windows. O serviço verifica o perfil e impõe uma restrição persistente por dispositivo na tabela tc_commands_queue do PostgreSQL local. Se houver comandos pendentes para esse dispositivo, a operação falha sem apagar a fila. A restrição também impede que outros comandos para o mesmo ID sejam enfileirados. O envio exige sessão online, versão e comando compatíveis, GPS e recepção com até 30 segundos, velocidade zero, ausência de movimento e ignição desligada antes e depois da aprovação. A autorização final vale cinco segundos e só pode ser consumida uma vez.
+
+Uma resposta de envio não confirma atuação física. Em caso de dúvida, perda de sinal ou retorno incerto, confira presencialmente e utilize a recuperação local prevista pelo instalador. Evite repetir o pedido. A auditoria operacional fica no SQLite em tracking.starter-log. O painel mostra as últimas 20 solicitações do veículo. Verifique bloqueio e liberação em bancada, perda de conexão durante o envio, fila vazia, reversão e revogação antes de qualquer implantação em produção.

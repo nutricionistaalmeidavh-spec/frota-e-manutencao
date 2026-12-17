@@ -6,6 +6,7 @@ on:
       - 'scripts/*tracking*'
       - 'runtime/traccar-client.mjs'
       - 'src/tracking.js'
+      - 'src/hardware.js'
       - 'tooling/qa-tracking-real.mjs'
       - 'tooling/tracking-demo.mjs'
       - 'tests/tracking-demo.test.js'
@@ -20,6 +21,7 @@ on:
       - 'scripts/*tracking*'
       - 'runtime/traccar-client.mjs'
       - 'src/tracking.js'
+      - 'src/hardware.js'
       - 'tooling/qa-tracking-real.mjs'
       - 'tooling/tracking-demo.mjs'
       - 'tests/tracking-demo.test.js'
@@ -64,6 +66,17 @@ jobs:
           & vendor/tracking/tracking-service.ps1 -Action backup
           $dump=Get-ChildItem "$env:ProgramData\ArtiSys Tracking\backups\*.dump" | Select-Object -First 1
           if(!$dump -or $dump.Length -lt 100){throw 'Backup missing'}
+      - name: Check opt-in hardware ports and return to phone mode
+        shell: powershell
+        timeout-minutes: 3
+        run: |
+          & vendor/tracking/tracking-service.ps1 -Action hardware
+          foreach ($port in @(5023,5027)) {
+            $sockets=Get-NetTCPConnection -State Listen -LocalPort $port
+            if(!$sockets -or ($sockets | Where-Object {$_.LocalAddress -ne '127.0.0.1'})){throw "Unexpected GPS bind on $port"}
+          }
+          & vendor/tracking/tracking-service.ps1 -Action phones
+          if(Get-NetTCPConnection -State Listen -LocalPort 5023,5027 -ErrorAction SilentlyContinue){throw 'Unexpected hardware listener'}
       - name: Validate optional retention on test telemetry
         timeout-minutes: 2
         shell: powershell

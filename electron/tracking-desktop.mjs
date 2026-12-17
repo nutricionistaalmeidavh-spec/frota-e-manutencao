@@ -34,7 +34,7 @@ export function createDesktopTracking({dataDir,resourceDir}){
  let running=false;
  async function serviceControl(action){
   if(action==='status')return status();
-  if(process.platform!=='win32'||!['install','start','stop','tunnel','tunnel-stop','backup','restore','retention'].includes(action))throw Error('Operação não permitida.');
+  if(process.platform!=='win32'||!['install','start','stop','tunnel','tunnel-stop','backup','restore','retention','hardware','phones'].includes(action))throw Error('Operação não permitida.');
   if(running)throw Error('Já existe uma operação de serviço em andamento.');
   running=true;
   try{
@@ -45,6 +45,16 @@ export function createDesktopTracking({dataDir,resourceDir}){
   }catch{throw Error('A operação foi cancelada ou falhou. Confira os serviços e o log local da instalação.')}
   finally{running=false}
  }
- const api=createTraccarClient({getConfig,configure,serviceControl});
+ async function approveStarter({deviceId,identity}){
+  if(running||process.platform!=='win32'||!Number.isSafeInteger(deviceId)||deviceId<1||!/^[a-f0-9]{64}$/.test(identity))throw Error('Verificação local indisponível.')
+  running=true
+  try{
+   const arg='-NoProfile -ExecutionPolicy Bypass -File "'+script+'" -Action starterCheck -DeviceId '+deviceId+' -Identity '+identity
+   const command="$p=Start-Process -FilePath "+literal(ps)+" -ArgumentList "+literal(arg)+" -Verb RunAs -Wait -PassThru; exit $p.ExitCode"
+   await exec(ps,['-NoProfile','-NonInteractive','-Command',command],{windowsHide:true,timeout:60000})
+  }catch{throw Error('Verifique a aprovação técnica do FMB920, a fila de comandos e a confirmação do Windows.')}
+  finally{running=false}
+ }
+ const api=createTraccarClient({getConfig,configure,serviceControl,approveStarter});
  return Object.freeze({api,configure:async input=>{await configure(input);return api.status()},status,serviceControl,openPanel:()=>shell.openExternal('http://127.0.0.1:8082')});
 }
