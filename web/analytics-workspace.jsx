@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { cellTone, isStateKey, moneySign } from './ui-semantics.mjs';
+import { cellTone, moneySign } from './ui-semantics.mjs';
 import { AnimatedMoney } from './ui-polish.jsx';
 import './v2-workspaces.css';
 const brl = (v) =>

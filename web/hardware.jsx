@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { ports, starterProfile } from '../src/hardware.js';
 
 // Uma queda do servidor coloca a frota inteira em alerta; a lista completa fica no filtro.

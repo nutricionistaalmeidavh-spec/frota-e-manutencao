@@ -1,5 +1,5 @@
 import { localMidnight } from './analytics.js';
-import { createFinancialEntry, summarizeFinancialEntries } from '../shared/core.mjs';
+import { createFinancialEntry } from '../shared/core.mjs';
 export function createFleetExpense({
   id,
   assetId,
@@ -36,14 +36,5 @@ export function createFleetExpense({
     paymentMethod: method,
     status: paid ? 'settled' : 'open',
     settlements: paid ? [{ id: id + ':payment', amountMinor, receivedAt: paid, paidAt: paid, method }] : [],
-  });
-}
-export function fleetCostMetrics(entries, { assetId, distanceKm = 0, engineHours = 0 } = {}) {
-  const scoped = entries.filter((e) => e.allocation?.id === assetId),
-    summary = summarizeFinancialEntries(scoped);
-  return Object.freeze({
-    ...summary,
-    costPerKmMinor: distanceKm > 0 ? summary.expenseMinor / distanceKm : null,
-    costPerHourMinor: engineHours > 0 ? summary.expenseMinor / engineHours : null,
   });
 }

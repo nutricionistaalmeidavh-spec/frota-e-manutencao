@@ -119,7 +119,6 @@ export function createFleetRepositories(p) {
         groupBy: ['assetId'],
         max: ['odometer'],
         where: only('assetId'),
-        index: 'fuel_odometer',
       }),
       queries.aggregate('freight.orders', {
         groupBy: ['vehicleAssetId'],

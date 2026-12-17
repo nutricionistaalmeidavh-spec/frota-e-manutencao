@@ -26,7 +26,7 @@ export function createOverview({ persistence, fleet, ledger, commercial, transpo
         where: [['expiresAt', 'lte', soon]],
       }),
       queries.aggregate('fleet.tires', { where: [['status', 'eq', 'installed']] }),
-      queries.aggregate('fleet.fuelings', { sum: ['liters', 'totalMinor'], index: 'fuel_total' }),
+      queries.aggregate('fleet.fuelings', { sum: ['liters', 'totalMinor'] }),
       queries.aggregate('maintenance.plans'),
       queries.aggregate('maintenance.work-orders', { groupBy: ['status'] }),
     ]);

@@ -42,30 +42,6 @@ export function createFinancialEntry({
     metadata: Object.freeze({ ...metadata }),
   });
 }
-export function summarizeFinancialEntries(entries = []) {
-  let incomeMinor = 0,
-    expenseMinor = 0,
-    settledIncomeMinor = 0,
-    settledExpenseMinor = 0;
-  for (const e of entries) {
-    const settled = (e.settlements ?? []).reduce((s, x) => s + x.amountMinor, 0);
-    if (e.direction === 'income') {
-      incomeMinor += e.amountMinor;
-      settledIncomeMinor += settled;
-    } else {
-      expenseMinor += e.amountMinor;
-      settledExpenseMinor += settled;
-    }
-  }
-  return Object.freeze({
-    incomeMinor,
-    expenseMinor,
-    marginMinor: incomeMinor - expenseMinor,
-    settledIncomeMinor,
-    settledExpenseMinor,
-    cashMarginMinor: settledIncomeMinor - settledExpenseMinor,
-  });
-}
 export function createShellModel({ brand, capabilities = [], navigation = [] } = {}) {
   const set = new Set(capabilities);
   return Object.freeze({

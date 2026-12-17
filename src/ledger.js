@@ -139,15 +139,15 @@ export function createLedger({ persistence, payments, commercial, transport }) {
 
   /** Soma histórica das despesas, sem montar os lançamentos. */
   async function expenseTotal() {
-    const sum = async (collection, field, where = [], index) =>
-      (await queries.aggregate(collection, { sum: [field], where, index }))[0].sum[field];
+    const sum = async (collection, field, where = []) =>
+      (await queries.aggregate(collection, { sum: [field], where }))[0].sum[field];
     const [base, orders, fuelings, services, equipment] = await Promise.all([
       sum(FINANCE, 'amountMinor', [['direction', 'eq', 'expense']]),
       sum('maintenance.work-orders', 'totalCostMinor', [
         ['status', 'eq', 'completed'],
         ['totalCostMinor', 'gt', 0],
       ]),
-      sum('fleet.fuelings', 'totalMinor', [], 'fuel_total'),
+      sum('fleet.fuelings', 'totalMinor'),
       sum('commercial.service-orders', 'actualCostMinor', [
         ['status', 'eq', 'completed'],
         ['actualCostMinor', 'gt', 0],

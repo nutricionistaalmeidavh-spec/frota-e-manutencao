@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { HelpTip, isHidden } from './ux.jsx';
 import { cellTone, isStateKey, moneySign } from './ui-semantics.mjs';
-import { AnimatedMoney } from './ui-polish.jsx';
 import { useVehicleDossier, DossierAssetPart, DossierExportButtons, DossierPeriod } from './dossier-workspace.jsx';
 const money = (v) => (Number(v ?? 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const num = (v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 }));

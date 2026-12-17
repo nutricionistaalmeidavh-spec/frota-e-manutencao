@@ -1,4 +1,4 @@
-import { normalizeSearch, pageOptions, searchRows } from '../src/ux-performance.js';
+import { pageOptions, searchRows } from '../src/ux-performance.js';
 import { ensureRecordIndexes, sqliteQueries } from './query-sqlite.mjs';
 import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';

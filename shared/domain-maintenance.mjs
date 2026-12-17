@@ -39,13 +39,6 @@ export function createMaintenancePlan({ id, assetId, name, trigger, metadata = {
     metadata: Object.freeze({ ...metadata }),
   });
 }
-export function recordMaintenanceReading(plan, { value, recordedAt = new Date().toISOString() } = {}) {
-  if (plan.trigger.metric === 'calendar-days') throw new Error('Calendar maintenance does not accept meter readings.');
-  const next = nonNegative(value, 'Maintenance reading'),
-    previous = plan.currentReading ?? plan.trigger.baseline;
-  if (next < previous) throw new Error('Maintenance reading cannot go backwards.');
-  return Object.freeze({ ...plan, currentReading: next, lastReadingAt: iso(recordedAt, 'Reading date') });
-}
 export function maintenanceDueState(plan, { now = new Date().toISOString() } = {}) {
   if (plan.trigger.metric === 'calendar-days') {
     const dueMs = Date.parse(plan.trigger.baseline) + plan.trigger.interval * 86400000,
@@ -60,24 +53,6 @@ export function maintenanceDueState(plan, { now = new Date().toISOString() } = {
     current,
     remaining: Math.max(0, dueAt - current),
     metric: plan.trigger.metric,
-  });
-}
-export function completeMaintenance(plan, { completedAt = new Date().toISOString(), reading = null } = {}) {
-  const when = iso(completedAt, 'Completion date');
-  if (plan.trigger.metric === 'calendar-days')
-    return Object.freeze({
-      ...plan,
-      trigger: Object.freeze({ ...plan.trigger, baseline: when }),
-      lastCompletedAt: when,
-    });
-  const baseline =
-    reading == null ? (plan.currentReading ?? plan.trigger.baseline) : nonNegative(reading, 'Completion reading');
-  if (baseline < plan.trigger.baseline) throw new Error('Completion reading cannot go backwards.');
-  return Object.freeze({
-    ...plan,
-    trigger: Object.freeze({ ...plan.trigger, baseline }),
-    currentReading: baseline,
-    lastCompletedAt: when,
   });
 }
 export function createMaintenanceWorkOrder({

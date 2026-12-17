@@ -11,12 +11,35 @@ const expression = (field) => {
   return `json_extract(payload_json,'$.${field}')`;
 };
 const scope = (collection) => `collection='${assertCollection(collection)}' AND deleted_at IS NULL`;
-// Em agregações sobre a coleção inteira o planejador prefere a chave primária e abre cada documento.
-const indexHint = (name) => {
-  if (!name) return '';
-  if (!RECORD_INDEXES.some((x) => x.name === name)) throw new TypeError('Índice desconhecido.');
-  return ` INDEXED BY idx_artisys_q_${name}`;
-};
+/**
+ * Escolhe o índice pela forma da consulta. O planejador depende de estatísticas que, num banco criado
+ * vazio, ficam desatualizadas e o levam a abrir todos os documentos da coleção.
+ */
+function chooseIndex(collection, { where = [], orderBy, groupBy = [], read = [] }) {
+  const operators = new Map();
+  for (const [field, operator] of where) operators.set(field, operators.get(field) ?? operator);
+  const score = ({ fields, covering }) => {
+    let points = 0,
+      position = 0;
+    while (['eq', 'in', 'empty'].includes(operators.get(fields[position]))) {
+      position++;
+      points += 2;
+    }
+    const next = fields[position];
+    if (next && operators.has(next)) points++;
+    else if (next && (next === orderBy || next === groupBy[0])) points++;
+    else if (covering && !where.length && read.length && read.every((f) => fields.includes(f))) points++;
+    return points;
+  };
+  let best = null,
+    most = 0;
+  for (const index of RECORD_INDEXES) {
+    if (index.collection !== collection) continue;
+    const points = score(index);
+    if (points > most) [best, most] = [index, points];
+  }
+  return best ? `${TABLE} INDEXED BY idx_artisys_q_${best.name}` : TABLE;
+}
 const SQL_OPERATORS = { eq: '=', gte: '>=', lte: '<=', gt: '>' };
 
 /** Índices parciais por coleção. São dados derivados: apagar e recriar não altera nenhum registro. */
@@ -50,7 +73,6 @@ export function ensureRecordIndexes(db) {
     db.exec('ROLLBACK');
     throw e;
   }
-  db.exec('ANALYZE');
 }
 
 export function sqliteQueries(db, { toRecord, transaction, now }) {
@@ -98,7 +120,7 @@ export function sqliteQueries(db, { toRecord, transaction, now }) {
           'version,created_at,updated_at,deleted_at'
         : '*';
       const query =
-        `SELECT ${fields ? columns(fields) : record} FROM ${TABLE} WHERE ${sql} ORDER BY ${order}` +
+        `SELECT ${fields ? columns(fields) : record} FROM ${chooseIndex(collection, { where, orderBy })} WHERE ${sql} ORDER BY ${order}` +
         (limit != null ? ` LIMIT ${Math.max(0, Math.floor(limit))}` : '');
       const found = prepare(query).all(...args);
       if (!fields) return found.map(toRecord);
@@ -108,7 +130,7 @@ export function sqliteQueries(db, { toRecord, transaction, now }) {
         return result;
       });
     },
-    async aggregate(collection, { groupBy = [], sum = [], max = [], where, index } = {}) {
+    async aggregate(collection, { groupBy = [], sum = [], max = [], where } = {}) {
       const { sql, args } = filter(collection, where);
       const selected = [
         'COUNT(*) AS n',
@@ -117,7 +139,7 @@ export function sqliteQueries(db, { toRecord, transaction, now }) {
         ...max.map((f, i) => `MAX(${expression(f)}) AS m${i}`),
       ];
       const query =
-        `SELECT ${selected.join(',')} FROM ${TABLE}${indexHint(index)} WHERE ${sql}` +
+        `SELECT ${selected.join(',')} FROM ${chooseIndex(collection, { where, groupBy, read: [...sum, ...max, ...groupBy] })} WHERE ${sql}` +
         (groupBy.length ? ` GROUP BY ${groupBy.map(expression).join(',')}` : '');
       return prepare(query)
         .all(...args)
@@ -130,12 +152,13 @@ export function sqliteQueries(db, { toRecord, transaction, now }) {
     },
     async latest(collection, { partition, by, where } = {}) {
       const { sql, args } = filter(collection, where);
+      const source = chooseIndex(collection, { where, groupBy: partition });
       const keys = partition.map(expression),
         value = expression(by);
       const query =
         `WITH newest AS MATERIALIZED (SELECT ${keys.map((k, i) => `${k} AS k${i}`).join(',')},MAX(${value}) AS v ` +
-        `FROM ${TABLE} WHERE ${sql} GROUP BY ${keys.join(',')}) ` +
-        `SELECT r.* FROM newest CROSS JOIN ${TABLE} AS r WHERE ${sql} AND ` +
+        `FROM ${source} WHERE ${sql} GROUP BY ${keys.join(',')}) ` +
+        `SELECT r.* FROM newest CROSS JOIN ${source.replace(TABLE, TABLE + ' AS r')} WHERE ${sql} AND ` +
         `${keys.map((k, i) => `${k}=k${i}`).join(' AND ')} AND ${value}=v ORDER BY r.id`;
       return prepare(query)
         .all(...args, ...args)

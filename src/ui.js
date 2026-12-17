@@ -12,7 +12,6 @@ export const fleetMaintenanceTheme = Object.freeze({
   text: '#172b3a',
   muted: '#647985',
 });
-export const frotaTheme = fleetMaintenanceTheme;
 const navigation = Object.freeze([
   { id: 'overview', label: 'Visão Geral' },
   { id: 'fleet', label: 'Frota e Máquinas' },
@@ -57,4 +56,3 @@ export function createFleetMaintenanceShellModel({ capabilities = [] } = {}) {
     navigation,
   });
 }
-export const createFrotaShellModel = createFleetMaintenanceShellModel;

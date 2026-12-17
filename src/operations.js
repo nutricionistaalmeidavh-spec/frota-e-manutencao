@@ -33,12 +33,3 @@ export function removeFleetTire(tire, { odometer, removedAt = new Date().toISOSt
     distanceKm: odometer - tire.odometerAtInstall,
   });
 }
-export function fleetOperationalSummary({ documents = [], tires = [], fuelings = [] } = {}) {
-  return Object.freeze({
-    expiredDocuments: documents.filter((d) => fleetDocumentState(d) === 'expired').length,
-    expiringDocuments: documents.filter((d) => fleetDocumentState(d) === 'expiring').length,
-    installedTires: tires.filter((t) => t.status === 'installed').length,
-    fuelLiters: fuelings.reduce((s, f) => s + f.liters, 0),
-    fuelCostMinor: fuelings.reduce((s, f) => s + f.totalMinor, 0),
-  });
-}

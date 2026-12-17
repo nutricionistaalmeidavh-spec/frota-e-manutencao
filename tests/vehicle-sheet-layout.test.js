@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const source = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 test('ficha existente precede o card de gerenciamento e não navega para relatórios', () => {
-  const main = source('web/main.jsx');
-  assert.ok(main.indexOf('<VehicleSheet key=') < main.indexOf('<div className="record-detail">'));
-  assert.doesNotMatch(main, /setDossierAssetId|Ver dossiê 360°/);
+  const records = source('web/records-screen.jsx');
+  assert.match(records, /<VehicleSheet\b[\s\S]*<SelectedRecord\b/);
+  assert.doesNotMatch(source('web/main.jsx') + records, /setDossierAssetId|Ver dossiê 360°/);
   const sheet = source('web/vehicle-sheet.jsx');
   for (const name of [
     'Resumo',
