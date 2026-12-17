@@ -1,0 +1,14 @@
+dist/
+release/
+vendor/
+qa/
+qa-artifacts/
+test-results/
+playwright-report/
+docs/
+branding/
+web/public/
+**/*.json
+**/*.md
+**/*.html
+**/*.yml

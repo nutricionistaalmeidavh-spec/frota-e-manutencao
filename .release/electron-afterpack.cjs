@@ -23,5 +23,11 @@ exports.default = async function pruneLocales(context) {
   }
   const left = await fs.readdir(directory);
   if (!keep.has('en-US.pak') || !left.includes('en-US.pak')) throw Error('en-US Chromium locale missing');
-  console.log('Locales de Windows preservados: en-US, pt-BR; removidos ' + removed + ' arquivos (' + bytes + ' bytes) sem impacto nas funcionalidades');
+  console.log(
+    'Locales de Windows preservados: en-US, pt-BR; removidos ' +
+      removed +
+      ' arquivos (' +
+      bytes +
+      ' bytes) sem impacto nas funcionalidades',
+  );
 };

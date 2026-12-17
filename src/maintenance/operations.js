@@ -4,5 +4,5 @@ export {
   authorizeMaintenanceOrder,
   startMaintenanceOrder,
   completeMaintenanceOrder,
-  cancelMaintenanceOrder
+  cancelMaintenanceOrder,
 } from '../../shared/domain-maintenance.mjs';
