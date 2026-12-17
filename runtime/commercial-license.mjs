@@ -135,7 +135,9 @@ export function commercialLicense({ required = false, root, storage, fetchImpl =
       const confirmed = await status();
       if (!confirmed.active) {
         if (confirmed.offline)
-          throw Error('Código aceito. Reconecte à internet e reabra o Frota para confirmar a licença, sem usar outro código.');
+          throw Error(
+            'Código aceito. Reconecte à internet e reabra o Frota para confirmar a licença, sem usar outro código.',
+          );
         throw Error('Licença inválida para o ArtiSys Frota.');
       }
       return confirmed;
