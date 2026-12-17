@@ -84,7 +84,7 @@ export function createMobileAccess({dataDir,distDir,backend}){
        if(!expires||expires<Date.now())return replyError(res,401,'Pareie novamente o celular.');
        if(!allowedOrigin(req,listener.address().port,addresses))return replyError(res,403,'Origem nao autorizada.');
        const {method,params}=await readJson(req);
-       if(!METHODS.has(method))return replyError(res,403,'Operacao nao permitida.');
+       if(!METHODS.has(method)||(method==='action'&&(typeof params?.action!=='string'||params.action==='starter')))return replyError(res,403,'Operacao nao permitida.');
        const result=await backend[method](params);
        return json(res,200,{result});
       }

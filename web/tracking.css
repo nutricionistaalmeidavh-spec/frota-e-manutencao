@@ -17,3 +17,6 @@
 .tracking-popup strong{font-size:14px}
 .geofence-event{border-left:3px solid var(--tone-fg);background:var(--tone-bg);border-radius:7px;padding:10px 12px;color:var(--tone-fg)}
 @media(max-width:600px){.tracking-map{height:350px}.map-toolbar .tracking-actions{width:100%}.map-expanded{padding:10px!important}}
+.tracking-workspace .watch-warning{background:#fff1e7;color:#852805;border:1px solid #f3b392;border-radius:8px;padding:10px 14px;margin:6px 8px 6px 0;text-align:left;cursor:pointer}
+.tracking-workspace .tracking-settings summary{cursor:pointer;font-weight:600}
+.tracking-workspace .tracking-settings details,.tracking-workspace .tracking-settings form{margin:12px 0}
