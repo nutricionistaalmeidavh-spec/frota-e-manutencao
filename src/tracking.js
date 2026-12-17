@@ -35,7 +35,7 @@ export function createTrackingService({persistence,fleet,security,api=unavailabl
  let queue=Promise.resolve();const serial=fn=>{const p=queue.then(fn);queue=p.catch(()=>{});return p};
  const requireApi=async()=>{const s=await api.status();if(!s.online)throw Error('Configure e inicie o Traccar antes de continuar.');return s};
  const linkFor=async id=>need(await links.get(String(id??'')),'Dispositivo não vinculado.');
- const deviceFor=async id=>{const r=await linkFor(id);return r.payload.deviceId};
+
  const watch=createWatch(persistence,api)
  let loading
  function load(){
@@ -48,14 +48,20 @@ export function createTrackingService({persistence,fleet,security,api=unavailabl
   let devices=[],positions=[],error='';
   if(status.online){try{[devices,positions]=await Promise.all([cached??api.devices(),api.positions()])}catch(e){error=e.message}}
   let recentEvents=[];
-  if(status.online&&!error&&api.recentEvents){const ids=records.filter(r=>r.payload.active).map(r=>r.payload.deviceId);if(ids.length)try{const to=new Date(),from=new Date(to.getTime()-15*60000);const list=await eventBatches(ids,{from:from.toISOString(),to:to.toISOString()},api.recentEvents);const assets=new Map(records.map(r=>[r.payload.deviceId,r.payload.assetId]));recentEvents=list.filter(e=>assets.has(e.deviceId)&&['geofenceEnter','geofenceExit'].includes(e.type)).map(e=>({id:e.id,type:e.type,eventTime:date(e.eventTime),geofenceId:e.geofenceId,assetId:assets.get(e.deviceId)})).sort((a,b)=>String(b.eventTime).localeCompare(String(a.eventTime))).slice(0,50)}catch{}}
+  if(status.online&&!error&&api.recentEvents&&!api.watchEvents){const ids=records.filter(r=>r.payload.active).map(r=>r.payload.deviceId);if(ids.length)try{const to=new Date(),from=new Date(to.getTime()-15*60000);const list=await eventBatches(ids,{from:from.toISOString(),to:to.toISOString()},api.recentEvents);const assets=new Map(records.map(r=>[r.payload.deviceId,r.payload.assetId]));recentEvents=list.filter(e=>assets.has(e.deviceId)&&['geofenceEnter','geofenceExit'].includes(e.type)).map(e=>({id:e.id,type:e.type,eventTime:date(e.eventTime),geofenceId:e.geofenceId,assetId:assets.get(e.deviceId)})).sort((a,b)=>String(b.eventTime).localeCompare(String(a.eventTime))).slice(0,50)}catch{}}
   const byAsset=new Map(vehicles.map(r=>[r.payload.assetId,r.payload]));
   const byDevice=new Map(devices.map(d=>[d.id,d]));const pos=new Map(positions.map(positionView).filter(Boolean).sort((a,b)=>a.fixTime.localeCompare(b.fixTime)).map(p=>[p.deviceId,p]));
-  const result={status,rows:records.map(r=>{const p=r.payload,d=byDevice.get(p.deviceId),v=byAsset.get(p.assetId),last=pos.get(p.deviceId)??null;const {live,parked,lossAt}=signalState(p,status.online&&!error?d:null,last)
+  const byContact=new Map()
+  for(const r of records)if(r.payload.active&&r.payload.guardedAt){
+   const remembered=await watch.remember(r.payload,byDevice.get(r.payload.deviceId))
+   if(remembered.lastContact)byContact.set(r.payload.deviceId,remembered)
+  }
+  const result={status,rows:records.map(r=>{const p=r.payload,d=byDevice.get(p.deviceId),v=byAsset.get(p.assetId),last=pos.get(p.deviceId)??null;const {live,parked,lossAt}=signalState(byContact.get(p.deviceId)??p,status.online&&!error?d:null,last)
     const alert=lossAt?'Perda de sinal sob vigilância':warning(p,last,live)
     return {id:r.id,version:r.version,payload:{alert,live,lossAt,linkedAt:p.linkedAt,timeoutMinutes:p.timeoutMinutes,hardware:p.hardware,guardedAt:p.guardedAt,assetId:p.assetId,deviceId:p.deviceId,active:p.active,plate:v?.plate??p.assetId,position:last,place:placeOf(last,areas),state:!p.active?'revoked':!status.online||error?'unavailable':!d?'missing':parked?'stopped':!live?'offline':last.speedKmh>=3?'moving':'stopped',lastUpdate:date(d?.lastUpdate)}}}),vehicles:vehicles.filter(r=>!r.payload.archivedAt||records.some(l=>l.payload.assetId===r.payload.assetId)).map(r=>({assetId:r.payload.assetId,plate:r.payload.plate,archived:!!r.payload.archivedAt})),geofences:areas.map(r=>r.payload),associations:os.map(r=>r.payload),recentEvents,error};
   try{await watch.sync(result.rows,status.online&&!error)}catch{result.error='Falha ao atualizar alertas. Nova tentativa automática.'}
   result.alertHistory=await watch.list()
+  if(api.watchEvents)result.recentEvents=await watch.fences()
   return result
  }
  async function history(input){

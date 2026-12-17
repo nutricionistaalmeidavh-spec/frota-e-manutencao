@@ -1,7 +1,7 @@
-# Rastreamento ArtiSys (P3/P4)
+# Rastreamento ArtiSys
 
 ## Arquitetura
-- Banco operacional SQLite inalterado; apenas vínculo canônico veículo/dispositivo, cercas e associação de OS.
+- SQLite guarda vínculos, cercas, associação de OS e histórico de alertas. A auditoria de partida usa um arquivo separado.
 - Traccar 6.18.1 + Temurin Java 21 + PostgreSQL 17 (porta 55432), serviço Windows separado. Instalação opcional, exige elevação do Windows. O software continua funcionando sem os serviços.
 - Por padrão, OsmAnd HTTP (5055, loopback), API REST (8082, loopback), PostgreSQL (55432, loopback). Nenhuma porta de entrada aberta no firewall. Nenhum geocoder pago.
 - MapLibre + arquivo PMTiles Protomaps local selecionado pelo usuário. Sem mapa-base não há ruas: coordenadas/traçado em fundo neutro. Obtenha um recorte de sua região com a ferramenta open-source PMTiles/Protomaps, conserve a atribuição OpenStreetMap e a licença ODbL. Nenhum mapa é baixado silenciosamente.
@@ -9,8 +9,8 @@
 - Integração REST consultada a cada 5 s. Não altera odômetro nem horímetro. Posições em atraso são indicadas.
 
 ## Instalação Windows
-1. Instale o ArtiSys pelo instalador que inclui os arquivos de distribuição verificados. Na tela Rastreamento, escolha Instalar serviços GPS. Confirme o UAC. Se houver conflito com portas ou dados existentes o instalador para sem os substituir. Os serviços são ArtiSysTracking, ArtiSysTrackingPostgres e, quando escolhido, ArtiSysTrackingTunnel.
-2. Abra o painel Traccar local (http://127.0.0.1:8082). Crie uma conta administrativa forte, desative registro público, gere token de API em conta dedicada com acesso aos dispositivos da empresa. Nunca publique 8082. Cole o token e URL HTTPS do celular na tela Rastreamento; o token é armazenado via safeStorage/DPAPI, fora do SQLite.
+1. Instale o aplicativo base. Para usar GPS, confira o SHA-256 de ArtiSys-GPS.zip e extraia a pasta tracking em resources do aplicativo, na versão correspondente. Em Rastreamento, escolha Instalar serviços GPS e confirme a elevação do Windows com a mesma conta.
+2. Na primeira instalação, o script configura contas locais, fecha o registro público e restringe comandos. O token da conta de operação é protegido pelo Windows e expira em um ano. Em servidores existentes, use uma conta dedicada sem administração, com comandos restritos e acesso aos dispositivos. Renove o token antes de vencer. Nunca publique a porta 8082.
 3. Para habilitar acesso móvel, use HTTPS acessível pela rede móvel. Cloudflare Tunnel é opcional (sem VPS, mediante conta/domínio existentes). Em rede própria, use reverse proxy HTTPS com acesso à 5055 e IP público próprio; nunca redirecione a 8082/55432.
 4. Cloudflare: crie túnel dedicado e um hostname exclusivo da empresa. Public route HTTP http://127.0.0.1:5055, nenhuma rota adicional e fallback 404. Ative TLS, bypass de cache, regra WAF restrita ao hostname/caminho do protocolo, e rate limit por IP adequado à frequência/reenvios (por exemplo 60 req/min/IP se seu plano permitir). Não use Access interativo ou challenge, porque Traccar Client padrão não envia esses headers. No plano gratuito os limites podem ter janelas/contagens diferentes; valide no painel. Configure token de conector no prompt protegido de Configurar túnel opcional. Não usar token em URL, arquivo do repo, ou comando colado. A ArtiSys não provisiona automaticamente conta DNS do cliente nesta etapa.
 5. Cadastre os caminhões. Selecione cada caminhão e Vincular celular. Instale o Traccar Client oficial pelo app store correspondente, informe URL e identificador, habilite localização em segundo plano e armazenamento offline. Intervalo sugerido 30–60 s, ajustável. Faça o teste com internet móvel e confira a posição; a localização acompanha o celular, não necessariamente o veículo. Encerrar o rastreamento fora do expediente.
@@ -47,7 +47,7 @@ Instale o CLI open source PMTiles (https://github.com/protomaps/go-pmtiles/relea
 
 ## Rastreador físico e central da frota
 
-O serviço continua opcional. Faça os backups SQLite e GPS antes de mudar o serviço. No computador Windows principal, entre como administrador em Rastreamento → Configuração do rastreamento. Ative GT06 e Teltonika e confirme o reinício do Traccar. A opção de retorno ao modo celular desliga os dois protocolos físicos sem excluir vínculos. O instalador mantém OsmAnd.
+O serviço continua opcional. Faça os backups SQLite e GPS antes de mudar o serviço. No computador Windows principal, entre como administrador em Rastreamento → Configuração do rastreamento. Ative GT06 e Teltonika e confirme a mudança de protocolo. A opção de retorno ao modo celular desliga os dois protocolos físicos sem excluir vínculos. O instalador mantém OsmAnd.
 
 | Perfil | Destino local TCP | Identificador |
 | --- | --- | --- |
@@ -58,22 +58,21 @@ Confira o [catálogo do Traccar](https://www.traccar.org/devices/) e o manual do
 
 Selecione o veículo e abra **Configurar rastreador físico**. Escolha o protocolo, confirme o destino e informe fabricante, modelo e IMEI. O Traccar recebe o identificador completo. A lista mostra o sufixo. Confira no veículo o primeiro ponto, a hora, a placa e os estados de ignição e movimento antes de aceitar a instalação. Dados não reportados aparecem como traço. Volts e percentual de carga são grandezas diferentes.
 
-A central filtra mapa e lista. Ative a vigilância ao estacionar e desative antes da viagem autorizada. Movimento, ignição, possível reboque, divergência de protocolo e alarmes reconhecidos aparecem na consulta da posição mais recente. A tela retém até 50 ocorrências da sessão, agrupadas por dispositivo e tipo por um minuto. O modo de vigilância persiste no SQLite. Os alertas dependem da tela aberta e podem perder eventos entre consultas. Não há envio externo ou garantia de monitoramento contínuo.
+A central registra alertas enquanto o processo está ativo, inclusive com a janela fechada na bandeja do Windows. Ao sair pelo menu da bandeja ou desligar a máquina, as notificações param. Na retomada, eventos preservados pelo Traccar são consultados com sobreposição e deduplicação. A tolerância de perda de sinal é escolhida ao ativar a vigilância.
 
-## Partida em homologação
+### Rede privada opcional
 
-O controle vem desativado até a aprovação técnica local. O único perfil previsto é Teltonika FMB920 com Traccar 6.18.1, saída 1 dedicada exclusivamente à inibição da próxima partida e lógica ativa para inibir. A instalação precisa garantir por hardware que o motor em funcionamento nunca será interrompido. Não utilize em circuitos de combustível, ignição ou alimentação. Rejeite qualquer instalação cuja função, polaridade, comportamento de emergência ou recuperação manual sejam desconhecidos. GT06 e celulares não recebem comandos.
+Use uma VPN própria, por exemplo WireGuard. Em Entrada TCP, informe o IPv4 privado da interface deste computador e o IPv4 privado de um único encaminhador autorizado. O encaminhador deve repassar os fluxos TCP nas portas 5023 e 5027, usando seu próprio IP no túnel. Libere apenas o remetente autorizado no firewall. O sistema não abre firewall nem configura roteador, SIM ou APN. Em CGNAT, é necessário um ponto de entrada alcançável ou uma APN privada. O HTTPS do celular não transporta GT06 nem Teltonika.
 
-O responsável técnico deve verificar a identificação física e validar com carga de teste em bancada, veículo imobilizado e procedimento de liberação independente. Após essa inspeção, o administrador registra no diretório protegido de dados do serviço, em ProgramData/ArtiSys Tracking, o arquivo starter-ID.json, substituindo ID pelo identificador numérico do dispositivo no Traccar. O documento JSON deve conter os campos seguintes.
+Verifique a primeira posição pelo horário e pelo protocolo. A troca de aparelho preserva os intervalos de vínculo anteriores registrados a partir desta versão. O comando Usar somente celulares desativa a entrada privada.
 
-| Campo | Conteúdo |
-| --- | --- |
-| deviceId | Número do dispositivo |
-| profile | FMB920-starter-only-v1 |
-| imeiSha256 | SHA-256 hexadecimal minúsculo dos 15 dígitos ASCII, sem quebra de linha |
+## Partida
 
-Mantenha o arquivo sob controle administrativo, remova a aprovação na troca de equipamento e revise após restaurar backups. O arquivo registra uma decisão humana. O aplicativo não valida a instalação elétrica. Não conceda a outros usuários permissão para enviar comandos pelo painel Traccar.
+Os comandos remotos estão desativados no desktop, inclusive com arquivos antigos de aprovação. Não use arquivo local como autorização de partida.
+Se houver inibição anterior, solicite verificação presencial por técnico habilitado. Após a liberação física, o administrador registra placa, técnico e identificação do laudo com sua senha no histórico. Essa ação não opera o veículo. Confira a baixa antes de revogar o rastreador. Preserve starter-audit.sqlite junto dos backups. O histórico tem encadeamento de hashes e fica fora da restauração operacional.
 
-No desktop, informe operação, placa e senha administrativa e confirme a elevação no Windows. O serviço verifica o perfil e impõe uma restrição persistente por dispositivo na tabela tc_commands_queue do PostgreSQL local. Se houver comandos pendentes para esse dispositivo, a operação falha sem apagar a fila. A restrição também impede que outros comandos para o mesmo ID sejam enfileirados. O envio exige sessão online, versão e comando compatíveis, GPS e recepção com até 30 segundos, velocidade zero, ausência de movimento e ignição desligada antes e depois da aprovação. A autorização final vale cinco segundos e só pode ser consumida uma vez.
+## Cópias e atualização
 
-Uma resposta de envio não confirma atuação física. Em caso de dúvida, perda de sinal ou retorno incerto, confira presencialmente e utilize a recuperação local prevista pelo instalador. Evite repetir o pedido. A auditoria operacional fica no SQLite em tracking.starter-log. O painel mostra as últimas 20 solicitações do veículo. Verifique bloqueio e liberação em bancada, perda de conexão durante o envio, fila vazia, reversão e revogação antes de qualquer implantação em produção.
+A aplicação verifica diariamente a cópia SQLite e conserva 14 cópias automáticas locais. O instalador novo agenda o backup GPS às 3h. Para cópia adicional, defina ARTISYS_FROTA_BACKUP_DIR em nível de máquina, com destino existente e acessível à conta do usuário e ao SYSTEM. Confira separadamente as permissões e a restauração dos dois bancos. Uma cópia não substitui a outra.
+
+O instalador base leva os termos em docs/USO.txt. Para publicar uma versão com atualização verificada, configure FROTA_PUBLIC_KEY como variável e FROTA_SIGNING_KEY como segredo do CI, em PEM Ed25519. Mantenha a chave privada fora do aplicativo. A assinatura vincula versão e bytes do executável. Não há instalação automática sem confirmação. A publicação continua manual.

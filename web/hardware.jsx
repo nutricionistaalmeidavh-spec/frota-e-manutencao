@@ -87,8 +87,8 @@ export function Hardware({asset,linked:p,control,call,run,busy,setNotice}){
   {p.guardedAt&&<p>Vigilância ativa · alertas de movimento e ignição no painel.</p>}
   {starterProfile(p)&&control&&<details>
    <summary>Controle de partida e auditoria</summary>
-   <p>Requer laudo local de instalação exclusiva na partida, confirmação do Windows e veículo estacionado. Confira o resultado no veículo.</p>
-   {!canRequest&&<p>É preciso receber velocidade zero, ignição desligada e ausência de movimento.</p>}
+
+   {control.commissioned!==false&&!canRequest&&<p>É preciso receber velocidade zero, ignição desligada e ausência de movimento.</p>}
    {control.commissioned!==false&&<form className="tracking-fields" onSubmit={e=>{
     e.preventDefault()
     const form=e.currentTarget,values=Object.fromEntries(new FormData(form))

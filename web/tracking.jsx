@@ -57,7 +57,7 @@ export function TrackingWorkspace({backend,auth,initial}){
  <form className="tracking-fields" onSubmit={e=>{e.preventDefault();run(async()=>{await control.configure(auth,{token,publicUrl});setToken('');setNotice('Configuração salva com proteção do Windows.')})}}>
  <label>Token Traccar<input required type="password" autoComplete="off" value={token} onChange={e=>setToken(e.target.value)}/></label>
  <label>Endereço HTTPS do celular (opcional)<input type="url" placeholder="https://gps.empresa.com.br" value={publicUrl} onChange={e=>setPublicUrl(e.target.value)}/></label><button className="primary" disabled={busy||!token}>Salvar conexão</button></form>
- <div className="tracking-actions">{[['hardware','Ativar GT06 e Teltonika'],['phones','Usar somente celulares']].map(([id,label])=><button key={id} className="secondary" disabled={busy} onClick={()=>{if(confirm(label+'? O serviço GPS será reiniciado. Nenhuma porta pública será aberta.'))run(async()=>{await control.service(auth,id);setNotice('Serviço reconfigurado. '+label+'.')})}}>{label}</button>)}</div>
+ <div className="tracking-actions">{[['hardware','Ativar GT06 e Teltonika'],['phones','Usar somente celulares']].map(([id,label])=><button key={id} className="secondary" disabled={busy} onClick={()=>{if(confirm(label+'? A configuração local será alterada. Nenhuma porta pública será aberta.'))run(async()=>{await control.service(auth,id);setNotice('Serviço reconfigurado. '+label+'.')})}}>{label}</button>)}</div>
  {control.relay&&<details><summary>Entrada TCP pela rede privada</summary>
  <p>Ative GT06 e Teltonika e configure a VPN antes de liberar as portas 5023 e 5027. Aceita um IP de origem. Não expõe o painel.</p>
  <p role="status">{status.service?.relay?.message||(status.service?.relay?.config?

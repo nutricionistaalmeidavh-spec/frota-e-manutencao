@@ -25,11 +25,13 @@ async function readJson(req){
  return JSON.parse(Buffer.concat(parts).toString('utf8')||'{}');
 }
 function activeIp(host){return host==='127.0.0.1'?'127.0.0.1':ips()[0]??null}
-async function tlsMaterial(dir,addresses){
+async function tlsMaterial(dir,addresses,storage){
  await mkdir(dir,{recursive:true});
  const path=join(dir,'mobile-tls.json');
+ if(storage&&!storage.isEncryptionAvailable())throw Error('Proteção de chave indisponível neste computador.')
  try{
   const item=JSON.parse(await readFile(path,'utf8'));
+  if(storage)item.privateKey=storage.decryptString(Buffer.from(item.protectedKey,'base64'))
   const valid=new X509Certificate(item.cert).validTo;
   if(Date.parse(valid)>Date.now()+7*86400000&&!new X509Certificate(item.cert).ca&&addresses.every(ip=>item.addresses.includes(ip))&&item.privateKey&&item.cert)return item;
  }catch{}
@@ -42,10 +44,10 @@ async function tlsMaterial(dir,addresses){
   ]
  });
  const item={privateKey:result.private,cert:result.cert,addresses};
- await writeFile(path,JSON.stringify(item),{mode:0o600});
+ await writeFile(path,JSON.stringify(storage?{cert:item.cert,addresses,protectedKey:storage.encryptString(item.privateKey).toString("base64")}:item),{mode:0o600});
  return item;
 }
-export function createMobileAccess({dataDir,distDir,backend}){
+export function createMobileAccess({dataDir,distDir,backend,storage}){
  if(!dataDir||!distDir||!backend)throw Error('Dados, interface e backend obrigatorios.');
  let server=null,info=null,code=null,codeUntil=0,used=false;
  const tokens=new Map(),attempts=new Map();
@@ -67,7 +69,7 @@ export function createMobileAccess({dataDir,distDir,backend}){
    const address=activeIp(host);
    if(!address)throw Error('Conecte o computador a uma rede local antes de habilitar o celular.');
    const addresses=host==='127.0.0.1'?['127.0.0.1']:[...new Set([...ips(),'127.0.0.1'])];
-   const tls=await tlsMaterial(dataDir,addresses);
+   const tls=await tlsMaterial(dataDir,addresses,storage);
    const root=resolve(distDir);
    const listener=createServer({key:tls.privateKey,cert:tls.cert},async(req,res)=>{
     res.setHeader('x-content-type-options','nosniff');

@@ -1,5 +1,5 @@
 import {supervise} from '../runtime/supervisor.mjs';
-import {app,BrowserWindow,ipcMain,Tray,Menu,Notification} from 'electron';
+import {app,BrowserWindow,ipcMain,Tray,Menu,Notification,safeStorage} from 'electron';
 import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createStandaloneHost} from '../runtime/host.mjs';
@@ -19,7 +19,7 @@ if(!app.requestSingleInstanceLock())app.quit()
 else app.whenReady().then(async()=>{
   const dataDir=join(app.getPath('userData'),'data');
   const tracking=createDesktopTracking({dataDir,resourceDir:app.isPackaged?join(process.resourcesPath,'tracking'):join(here,'../vendor/tracking')});
-  const backupDir=process.env.ARTISYS_FROTA_BACKUP_DIR||join(dataDir,'backups')
+  const backupDir=join(dataDir,'backups')
   host=await createStandaloneHost({dataDir,backupDir,trackingApi:tracking.api});
   let lastNotice=0
   stopSupervisor=supervise(host,backupDir,body=>{
@@ -28,7 +28,7 @@ else app.whenReady().then(async()=>{
     new Notification({title:'ArtiSys Frota',body}).show()
    }
   })
-  mobileController=createMobileAccess({dataDir:join(app.getPath('userData'),'data'),distDir:join(here,'../dist'),backend:host.backend});
+  mobileController=createMobileAccess({storage:safeStorage,dataDir:join(app.getPath('userData'),'data'),distDir:join(here,'../dist'),backend:host.backend});
   const requireDesktopSession=async(auth)=>{if(!auth?.sessionId||!auth?.token)throw Error('Entre no Windows para liberar o celular.');const session=await host.backend.validate(auth);if(!session?.user?.roles?.includes('admin'))throw Error('Somente administradores podem ativar acesso pelo celular.')};
   ipcMain.handle('artisys:tracking:relay',async(_e,{auth,input})=>{
     await requireDesktopSession(auth)
