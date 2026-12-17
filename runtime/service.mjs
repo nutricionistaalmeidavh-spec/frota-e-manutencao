@@ -38,12 +38,23 @@ export function serviceConfig(env=process.env,dataDir,storage){
 export async function startService({dataDir,port=8787,lan=false,storage,required=false,version=null,getConfig=serviceConfig(process.env,dataDir,storage),notify=console.warn,localRpc=false,autoMobile=true}){
  if(!dataDir)throw Error('Defina FROTA_DATA_DIR com o diretório de dados já inicializado.')
  await access(join(dataDir,'artisys-frota-manutencao.sqlite'))
- const api=createTraccarClient({getConfig})
+ const relay=createPrivateGps(dataDir)
+ let statusCache,statusAt=0
+ const serviceControl=async action=>{
+  if(action!=='status')throw Error('Administre os serviços GPS pelo Windows.')
+  if(process.platform!=='win32')return {supported:false,relay:relay.status()}
+  if(!statusCache||Date.now()-statusAt>15000){
+   const ps=join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
+   const command="$r=@{};foreach($n in @('ArtiSysTracking','ArtiSysTrackingPostgres','ArtiSysTrackingTunnel')){$s=Get-Service $n -ErrorAction SilentlyContinue;if($s){$r[$n]=[string]$s.Status}else{$r[$n]='NotInstalled'}};$r|ConvertTo-Json -Compress"
+   try{statusCache=JSON.parse((await exec(ps,['-NoProfile','-NonInteractive','-Command',command],{timeout:8000,windowsHide:true})).stdout);statusAt=Date.now()}catch{statusCache={supported:true,unavailable:true}}
+  }
+  return {...statusCache,relay:relay.status()}
+ }
+ const api=createTraccarClient({getConfig,serviceControl})
  const host=await createStandaloneHost({dataDir,trackingApi:api})
  const license=commercialLicense({required,root:dataDir,storage})
  const backend=licensedBackend(host.backend,license)
  const mobile=createMobileAccess({dataDir:join(dataDir,'service-tls'),distDir:fileURLToPath(new URL('../dist/',import.meta.url)),backend,storage})
- const relay=createPrivateGps(dataDir)
  const mobilePreference=join(dataDir,'service-mobile.json')
  const startMobile=()=>mobile.start({host:lan?'0.0.0.0':'127.0.0.1',port})
  let stop,closeRpc,closed=false
