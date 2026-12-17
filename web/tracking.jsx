@@ -58,6 +58,20 @@ export function TrackingWorkspace({backend,auth,initial}){
  <label>Token Traccar<input required type="password" autoComplete="off" value={token} onChange={e=>setToken(e.target.value)}/></label>
  <label>Endereço HTTPS do celular (opcional)<input type="url" placeholder="https://gps.empresa.com.br" value={publicUrl} onChange={e=>setPublicUrl(e.target.value)}/></label><button className="primary" disabled={busy||!token}>Salvar conexão</button></form>
  <div className="tracking-actions">{[['hardware','Ativar GT06 e Teltonika'],['phones','Usar somente celulares']].map(([id,label])=><button key={id} className="secondary" disabled={busy} onClick={()=>{if(confirm(label+'? O serviço GPS será reiniciado. Nenhuma porta pública será aberta.'))run(async()=>{await control.service(auth,id);setNotice('Serviço reconfigurado. '+label+'.')})}}>{label}</button>)}</div>
+ {control.relay&&<details><summary>Entrada TCP pela rede privada</summary>
+ <p>Ative GT06 e Teltonika e configure a VPN antes de liberar as portas 5023 e 5027. Aceita um IP de origem. Não expõe o painel.</p>
+ <p role="status">{status.service?.relay?.message||(status.service?.relay?.config?
+ 'Interface '+status.service.relay.config.address+' · origem '+status.service.relay.config.peer+' · conexões '+status.service.relay.connections:'Desativada')}</p>
+ <form className="tracking-fields" onSubmit={e=>{
+  e.preventDefault()
+  const input=Object.fromEntries(new FormData(e.currentTarget))
+  if(confirm('Receber GPS de '+input.peer+' pela interface '+input.address+'?'))run(()=>control.relay(auth,input))
+ }}>
+ <label>IP local da VPN<input required name="address" placeholder="10.20.0.2"/></label>
+ <label>IP do encaminhador<input required name="peer" placeholder="10.20.0.1"/></label>
+ <button disabled={busy}>Ativar entrada TCP</button>
+ <button type="button" disabled={busy} onClick={()=>run(()=>control.relay(auth,null))}>Desativar entrada</button>
+ </form></details>}
  <p>URL atual: {status.publicUrl||'não definida'}. Cloudflare opcional: crie um túnel exclusivo com origem HTTP 127.0.0.1:5055, sem cache ou desafio interativo; use rate limit por IP. Nunca publique o painel.</p>
  <div className="tracking-actions"><button className="secondary" disabled={busy} onClick={()=>serviceAction('tunnel')}>Configurar túnel opcional</button><button className="secondary" disabled={busy} onClick={()=>serviceAction('tunnel-stop')}>Desativar túnel</button><button className="secondary" disabled={busy} onClick={()=>serviceAction('backup')}>Backup GPS</button><button className="secondary" disabled={busy} onClick={()=>{if(confirm('Restaurar telemetria exige confirmação adicional.'))serviceAction('restore')}}>Restaurar GPS</button><button className="secondary" disabled={busy} onClick={()=>{if(confirm('O administrador escolherá o período a manter e confirmará a limpeza no Windows. Será criado backup antes da exclusão. Continuar?'))serviceAction('retention')}}>Aplicar retenção GPS</button></div>
  </details>}

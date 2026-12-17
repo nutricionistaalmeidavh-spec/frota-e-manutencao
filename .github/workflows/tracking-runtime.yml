@@ -8,6 +8,7 @@ on:
       - 'src/tracking.js'
       - 'src/hardware.js'
       - 'tooling/qa-tracking-real.mjs'
+      - 'tooling/qa-hardware-ingestion.mjs'
       - 'tooling/tracking-demo.mjs'
       - 'tests/tracking-demo.test.js'
       - 'src/dashboard.js'
@@ -23,6 +24,7 @@ on:
       - 'src/tracking.js'
       - 'src/hardware.js'
       - 'tooling/qa-tracking-real.mjs'
+      - 'tooling/qa-hardware-ingestion.mjs'
       - 'tooling/tracking-demo.mjs'
       - 'tests/tracking-demo.test.js'
       - 'src/dashboard.js'
@@ -84,6 +86,10 @@ jobs:
           foreach ($port in @(5023,5027)) {
             if (!(Get-NetTCPConnection -State Listen -LocalPort $port -LocalAddress 127.0.0.1)) {throw "Missing port after restore: $port"}
           }
+          $secret=ConvertTo-SecureString ([IO.File]::ReadAllText((Join-Path $env:LOCALAPPDATA 'ArtiSys-GPS.dpapi')))
+          $env:GPS_TEST_TOKEN=(New-Object Net.NetworkCredential('', $secret)).Password
+          node tooling/qa-hardware-ingestion.mjs
+          if ($LASTEXITCODE -ne 0) {throw 'Falha na telemetria fisica simulada'}
           & vendor/tracking/tracking-service.ps1 -Action phones
           if(Get-NetTCPConnection -State Listen -LocalPort 5023,5027 -ErrorAction SilentlyContinue){throw 'Unexpected hardware listener'}
       - name: Validate optional retention on test telemetry

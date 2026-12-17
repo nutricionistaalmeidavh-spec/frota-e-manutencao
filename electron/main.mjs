@@ -30,6 +30,12 @@ else app.whenReady().then(async()=>{
   })
   mobileController=createMobileAccess({dataDir:join(app.getPath('userData'),'data'),distDir:join(here,'../dist'),backend:host.backend});
   const requireDesktopSession=async(auth)=>{if(!auth?.sessionId||!auth?.token)throw Error('Entre no Windows para liberar o celular.');const session=await host.backend.validate(auth);if(!session?.user?.roles?.includes('admin'))throw Error('Somente administradores podem ativar acesso pelo celular.')};
+  ipcMain.handle('artisys:tracking:relay',async(_e,{auth,input})=>{
+    await requireDesktopSession(auth)
+    await tracking.relay.change(input)
+    return tracking.relay.status()
+  })
+  app.once('will-quit',()=>tracking.relay.stop())
   ipcMain.handle('artisys:tracking:configure',async(_e,{auth,input})=>{await requireDesktopSession(auth);return tracking.configure(input)});
   ipcMain.handle('artisys:tracking:service',async(_e,{auth,action})=>{await requireDesktopSession(auth);return tracking.serviceControl(action)});
 

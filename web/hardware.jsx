@@ -89,7 +89,7 @@ export function Hardware({asset,linked:p,control,call,run,busy,setNotice}){
    <summary>Controle de partida e auditoria</summary>
    <p>Requer laudo local de instalação exclusiva na partida, confirmação do Windows e veículo estacionado. Confira o resultado no veículo.</p>
    {!canRequest&&<p>É preciso receber velocidade zero, ignição desligada e ausência de movimento.</p>}
-   <form className="tracking-fields" onSubmit={e=>{
+   {control.commissioned!==false&&<form className="tracking-fields" onSubmit={e=>{
     e.preventDefault()
     const form=e.currentTarget,values=Object.fromEntries(new FormData(form))
     form.reset()
@@ -103,7 +103,7 @@ export function Hardware({asset,linked:p,control,call,run,busy,setNotice}){
     <label>Repita a placa {p.plate}<input required name="plate" autoComplete="off"/></label>
     <label>Senha do administrador<input required type="password" name="password" autoComplete="off"/></label>
     <button className="primary" disabled={busy||!canRequest}>Confirmar operação</button>
-   </form>
+   </form>}
    <p>Sem homologação, comandos remotos ficam desativados no Windows. Se o aparelho falhar, solicite liberação presencial por técnico habilitado. Registre somente após verificação física.</p>
    <form className="tracking-fields" onSubmit={e=>{
     e.preventDefault()

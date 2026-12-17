@@ -38,6 +38,7 @@ test('frete usa veículo e motorista CANÔNICOS e impede despachar referências 
  const end=await call('freights','complete',{id:'FRT-1',expectedVersion:2,odometerEnd:1300});
  assert.equal(end.payload.status,'completed');
  assert.equal(end.payload.distanceKm,100);
+ assert.equal((await load('fleet')).rows[0].payload.odometer,1300)
 }));
 
 test('despesa de viagem gera um único lançamento financeiro canônico e alimenta margem/CSV',()=>setup(async({call,load,h})=>{

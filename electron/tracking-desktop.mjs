@@ -1,3 +1,4 @@
+import {createPrivateGps} from '../runtime/private-gps.mjs'
 import {safeStorage} from 'electron';
 import {mkdir,readFile,writeFile,rename} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -14,6 +15,8 @@ export function createDesktopTracking({dataDir,resourceDir}){
   await configure({token:stdout.trim()})
  }
  const file=join(dataDir,'tracking-config.json'),script=join(resourceDir,'tracking-service.ps1');
+ const relay=createPrivateGps(dataDir)
+ void relay.restore()
  let cachedStatus=null,statusAt=0;
  async function getConfig(){
   try{const saved=JSON.parse(await readFile(file,'utf8'));if(!safeStorage.isEncryptionAvailable())return {};
@@ -39,7 +42,7 @@ export function createDesktopTracking({dataDir,resourceDir}){
  }
  let running=false;
  async function serviceControl(action){
-  if(action==='status')return status();
+  if(action==='status')return {...await status(),relay:relay.status()};
   if(process.platform!=='win32'||!['install','start','stop','tunnel','tunnel-stop','backup','restore','retention','hardware','phones'].includes(action))throw Error('Operação não permitida.');
   if(running)throw Error('Já existe uma operação de serviço em andamento.');
   running=true;
@@ -48,6 +51,7 @@ export function createDesktopTracking({dataDir,resourceDir}){
    const command="$p=Start-Process -FilePath "+literal(ps)+" -ArgumentList "+literal(arg)+" -Verb RunAs -Wait -PassThru; exit $p.ExitCode";
    await exec(ps,['-NoProfile','-NonInteractive','-Command',command],{windowsHide:true,timeout:900000});
    if(action==='install')await importProvisioned()
+   if(action==='phones')await relay.change(null)
    cachedStatus=null;return status();
   }catch{throw Error('A operação foi cancelada ou falhou. Confira os serviços e o log local da instalação.')}
   finally{running=false}
@@ -57,5 +61,5 @@ export function createDesktopTracking({dataDir,resourceDir}){
   throw Error('Comandos remotos desativados até homologação técnica. Use a baixa presencial após verificação.')
  }
  const api=createTraccarClient({getConfig,configure,serviceControl,approveStarter});
- return Object.freeze({api,configure:async input=>{await configure(input);return api.status()},status,serviceControl});
+ return Object.freeze({api,relay,configure:async input=>{await configure(input);return api.status()},status,serviceControl});
 }

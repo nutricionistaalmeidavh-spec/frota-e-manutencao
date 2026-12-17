@@ -271,7 +271,7 @@ elseif($Action -eq 'restore'){
  StopIfRunning $tunnelService;StopIfRunning $service
  $env:PGPASSWORD=[IO.File]::ReadAllText((Join-Path $data 'pg-app.secret'))
  try{Run (Join-Path $bin 'postgres\bin\pg_restore.exe') @('-h','127.0.0.1','-p','55432','-U','artisys_tracking','--clean','--if-exists','--single-transaction','--exit-on-error','-d','artisys_tracking',$path)}finally{Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue}
- StartTracking
+ SetProtocols $hardware
 }
 
 elseif($Action -eq 'retention'){
