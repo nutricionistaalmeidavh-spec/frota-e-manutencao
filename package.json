@@ -26,11 +26,14 @@
     "phase7": "node tooling/phase7-cutover.mjs",
     "phase8:certify": "node tooling/certify-release.mjs",
     "cutover:verify": "npm run phase5 && npm run compat:legacy && npm run build:win",
-    "build:win": "npm run prepare:tracking && npm run build:web && electron-builder --win nsis --x64 --publish never",
+    "build:win:commercial": "npm run build:web && electron-builder --win nsis --x64 --publish never -c.extraMetadata.frotaEdition=commercial",
+    "build:win": "npm run build:web && electron-builder --win nsis --x64 --publish never",
     "release:win": "npm run phase5 && npm run phase6",
     "release:certify": "npm run phase7 && npm run phase8:certify",
     "ci:release": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/artisys-release.ps1",
-    "prepare:tracking": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-tracking.ps1"
+    "prepare:tracking": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-tracking.ps1",
+    "package:gps": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-gps.ps1",
+    "serve": "node runtime/service.mjs"
   },
   "dependencies": {
     "@mapbox/vector-tile": "^2.0.5",
@@ -43,7 +46,8 @@
     "qrcode.react": "4.2.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
-    "selfsigned": "^3.0.1"
+    "selfsigned": "^3.0.1",
+    "ws": "8.23.3"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",
@@ -79,16 +83,26 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
+      "createStartMenuShortcut": true,
+      "license": "docs/USO.txt"
     },
     "extraResources": [
       {
-        "from": "vendor/tracking",
-        "to": "tracking",
-        "filter": [
-          "**/*"
-        ]
+        "from": "scripts/tracking-service.ps1",
+        "to": "tracking/tracking-service.ps1"
       }
     ]
+  },
+  "overrides": {
+    "exceljs": {
+      "unzipper": "0.12.5",
+      "uuid": "11.1.1"
+    },
+    "electron-updater": {
+      "semver": "7.8.6"
+    },
+    "archiver-utils": {
+      "glob": "14.0.6"
+    }
   }
 }

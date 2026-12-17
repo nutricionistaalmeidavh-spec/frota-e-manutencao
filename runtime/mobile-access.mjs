@@ -25,27 +25,29 @@ async function readJson(req){
  return JSON.parse(Buffer.concat(parts).toString('utf8')||'{}');
 }
 function activeIp(host){return host==='127.0.0.1'?'127.0.0.1':ips()[0]??null}
-async function tlsMaterial(dir,addresses){
+async function tlsMaterial(dir,addresses,storage){
  await mkdir(dir,{recursive:true});
  const path=join(dir,'mobile-tls.json');
+ if(storage&&!storage.isEncryptionAvailable())throw Error('Proteção de chave indisponível neste computador.')
  try{
   const item=JSON.parse(await readFile(path,'utf8'));
+  if(storage)item.privateKey=storage.decryptString(Buffer.from(item.protectedKey,'base64'))
   const valid=new X509Certificate(item.cert).validTo;
-  if(Date.parse(valid)>Date.now()+7*86400000&&addresses.every(ip=>item.addresses.includes(ip))&&item.privateKey&&item.cert)return item;
+  if(Date.parse(valid)>Date.now()+7*86400000&&!new X509Certificate(item.cert).ca&&addresses.every(ip=>item.addresses.includes(ip))&&item.privateKey&&item.cert)return item;
  }catch{}
  const result=await selfsigned.generate([{name:'commonName',value:'ArtiSys Frota (rede local)'}],{
   keySize:2048,days:365,algorithm:'sha256',extensions:[
-    {name:'basicConstraints',cA:true},
-    {name:'keyUsage',keyCertSign:true,digitalSignature:true,keyEncipherment:true},
+    {name:'basicConstraints',cA:false},
+    {name:'keyUsage',digitalSignature:true,keyEncipherment:true},
     {name:'extKeyUsage',serverAuth:true},
     {name:'subjectAltName',altNames:addresses.map(ip=>({type:7,ip}))}
   ]
  });
  const item={privateKey:result.private,cert:result.cert,addresses};
- await writeFile(path,JSON.stringify(item),{mode:0o600});
+ await writeFile(path,JSON.stringify(storage?{cert:item.cert,addresses,protectedKey:storage.encryptString(item.privateKey).toString("base64")}:item),{mode:0o600});
  return item;
 }
-export function createMobileAccess({dataDir,distDir,backend}){
+export function createMobileAccess({dataDir,distDir,backend,storage}){
  if(!dataDir||!distDir||!backend)throw Error('Dados, interface e backend obrigatorios.');
  let server=null,info=null,code=null,codeUntil=0,used=false;
  const tokens=new Map(),attempts=new Map();
@@ -67,13 +69,13 @@ export function createMobileAccess({dataDir,distDir,backend}){
    const address=activeIp(host);
    if(!address)throw Error('Conecte o computador a uma rede local antes de habilitar o celular.');
    const addresses=host==='127.0.0.1'?['127.0.0.1']:[...new Set([...ips(),'127.0.0.1'])];
-   const tls=await tlsMaterial(dataDir,addresses);
+   const tls=await tlsMaterial(dataDir,addresses,storage);
    const root=resolve(distDir);
    const listener=createServer({key:tls.privateKey,cert:tls.cert},async(req,res)=>{
     res.setHeader('x-content-type-options','nosniff');
     res.setHeader('referrer-policy','no-referrer');
     res.setHeader('x-frame-options','DENY');
-    res.setHeader('content-security-policy',"default-src 'self'; img-src 'self' data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'");
+    res.setHeader('content-security-policy',"default-src 'self'; img-src 'self' data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'");
     let path;
     try{path=new URL(req.url,'https://localhost').pathname}catch{return replyError(res,400,'Caminho invalido.')}
     if(req.method==='POST'&&(path==='/api/pair'||path==='/api/rpc')){
@@ -84,8 +86,8 @@ export function createMobileAccess({dataDir,distDir,backend}){
        if(!expires||expires<Date.now())return replyError(res,401,'Pareie novamente o celular.');
        if(!allowedOrigin(req,listener.address().port,addresses))return replyError(res,403,'Origem nao autorizada.');
        const {method,params}=await readJson(req);
-       if(!METHODS.has(method)||(method==='action'&&(typeof params?.action!=='string'||params.action==='starter')))return replyError(res,403,'Operacao nao permitida.');
-       const result=await backend[method](params);
+       if(!METHODS.has(method)||(method==='action'&&(typeof params?.action!=='string'||['starter','manualRelease','account','signedDocument'].includes(params.action))))return replyError(res,403,'Operacao nao permitida.');
+       const result=await backend[method](params,"mobile:"+req.socket.remoteAddress);
        return json(res,200,{result});
       }
       if(!allowedOrigin(req,listener.address().port,addresses))return replyError(res,403,'Origem nao autorizada.');

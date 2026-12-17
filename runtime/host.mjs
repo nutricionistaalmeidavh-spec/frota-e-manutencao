@@ -1,3 +1,6 @@
+import {credentials,installationId} from './credentials.mjs'
+import {claimDirectory} from './coordination.mjs'
+import {openJournal} from './journal.mjs'
 import {mkdir,readdir,copyFile,stat,rename,rm,readFile,writeFile,lstat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -13,11 +16,29 @@ function validate(path,migrations){const db=new DatabaseSync(path,{readOnly:true
 export async function createStandaloneHost({dataDir,backupDir=join(dataDir,'backups'),trackingApi}={}){
  await mkdir(dataDir,{recursive:true});await mkdir(backupDir,{recursive:true});
  const dbPath=join(dataDir,DB),m=await loadSqlMigrations([{namespace:'frota',dir:fdir},{namespace:'manutencao',dir:mdir}]),open=()=>openProductPersistence({dbPath,productId:PID,migrations:m});
+ const release=claimDirectory(dataDir)
+ try{
  let cur=await open(),tail=Promise.resolve();
  const serial=fn=>{const next=tail.then(fn);tail=next.catch(()=>{});return next};
- const p={productId:PID};for(const n of ['putRecord','getRecord','listRecords','pageRecords','listCollections','softDeleteRecord','purgeRecord','recordHistory','schemaState','health'])p[n]=(...args)=>serial(()=>cur[n](...args));
- async function closed(fn){const old=cur;await old.close();cur=null;try{return await fn()}finally{cur=await open()}}
- async function snapshot(id){safeId(id);const path=join(backupDir,id+'.sqlite'),temp=path+'.'+randomUUID()+'.tmp';try{await copyFile(dbPath,temp);validate(temp,m);await copyFile(temp,path,1);await writeFile(path+'.sha256',await hash(path),{flag:'wx'});return{id,createdAt:(await stat(path)).mtime.toISOString(),path}}finally{await rm(temp,{force:true})}}
- const r={createBackup:({id='backup-'+Date.now()}={})=>serial(()=>closed(()=>snapshot(id))),async listBackups(){return Promise.all((await readdir(backupDir)).filter(n=>/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}\.sqlite$/.test(n)).sort().reverse().map(async n=>({id:n.slice(0,-7),createdAt:(await stat(join(backupDir,n))).mtime.toISOString()})))},restoreBackup:id=>serial(async()=>{safeId(id);const path=join(backupDir,id+'.sqlite');if(!(await lstat(path)).isFile())throw Error('Backup inválido.');const temp=join(dataDir,'restore-'+randomUUID()+'.tmp');try{await copyFile(path,temp);const checksum=await readFile(path+'.sha256','utf8').catch(e=>{if(e.code==='ENOENT')return null;throw e});if(checksum&&checksum.trim()!==await hash(temp))throw Error('Checksum do backup inválido.');validate(temp,m);return await closed(async()=>{await snapshot('safety-'+Date.now()+'-'+randomUUID());await rename(temp,dbPath);return {restored:true,backupId:id}})}finally{await rm(temp,{force:true})}})};
- const presentation=createFleetMaintenancePresentation({persistence:p,recovery:r,trackingApi});return {persistence:p,recovery:r,presentation,backend:createRpcBackend({presentation}),close:()=>serial(async()=>{const old=cur;cur=null;await old?.close()})}
+ const journal=openJournal(dataDir)
+ journal.import(await cur.listRecords('tracking.starter-log'))
+ const p={productId:PID};for(const n of ['putRecord','getRecord','listRecords','pageRecords','listCollections','softDeleteRecord','purgeRecord','recordHistory','schemaState','health'])p[n]=(...args)=>serial(()=>args[0]==='tracking.starter-log'&&journal[n]?journal[n](...args):cur[n](...args));
+ async function closed(fn){const old=cur;await old.close();cur=null;try{return await fn()}finally{cur=await open();journal.import(await cur.listRecords("tracking.starter-log"))}}
+ async function snapshot(id){safeId(id);const path=join(backupDir,id+'.sqlite'),temp=path+'.'+randomUUID()+'.tmp';try{await copyFile(dbPath,temp);validate(temp,m);await copyFile(temp,path,1);
+ const auditFile=join(backupDir,id+'.journal')
+ await copyFile(join(dataDir,'starter-audit.sqlite'),auditFile,1)
+ await writeFile(auditFile+'.sha256',await hash(auditFile),{flag:'wx'})
+ await writeFile(path+'.sha256',await hash(path),{flag:'wx'});return{id,createdAt:(await stat(path)).mtime.toISOString(),path}}finally{await rm(temp,{force:true})}}
+ const r={createBackup:({id='backup-'+Date.now()}={})=>serial(()=>closed(()=>snapshot(id))),async listBackups(){return Promise.all((await readdir(backupDir)).filter(n=>/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}\.sqlite$/.test(n)).sort().reverse().map(async n=>({id:n.slice(0,-7),createdAt:(await stat(join(backupDir,n))).mtime.toISOString()})))},restoreBackup:id=>serial(async()=>{safeId(id);const path=join(backupDir,id+'.sqlite');if(!(await lstat(path)).isFile())throw Error('Backup inválido.');const temp=join(dataDir,'restore-'+randomUUID()+'.tmp');try{await copyFile(path,temp);const checksum=await readFile(path+'.sha256','utf8').catch(e=>{if(e.code==='ENOENT')return null;throw e});if(checksum&&checksum.trim()!==await hash(temp))throw Error('Checksum do backup inválido.');validate(temp,m);
+ const auditFile=join(backupDir,id+'.journal')
+ const auditHash=await readFile(auditFile+'.sha256','utf8').catch(e=>{if(e.code!=='ENOENT')throw e})
+ if(auditHash!=null){
+  if(auditHash.trim()!==await hash(auditFile))throw Error('Checksum de auditoria inválido.')
+  const source=openJournal(backupDir,id+'.journal',true)
+  try{journal.import(source.listRecords())}finally{source.close()}
+ }
+ return await closed(async()=>{await snapshot('safety-'+Date.now()+'-'+randomUUID());await rename(temp,dbPath);return {restored:true,backupId:id}})}finally{await rm(temp,{force:true})}})};
+ r.signed=credentials({installation:await installationId(dataDir),persistence:p,api:trackingApi})
+ const presentation=createFleetMaintenancePresentation({persistence:p,recovery:r,trackingApi});return {persistence:p,recovery:r,presentation,backend:createRpcBackend({presentation}),close:()=>serial(async()=>{const old=cur;cur=null;if(old){try{journal.close();await old.close()}finally{release()}}})}
+ }catch(err){release();throw err}
 }

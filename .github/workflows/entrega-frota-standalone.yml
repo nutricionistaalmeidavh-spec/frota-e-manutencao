@@ -89,9 +89,19 @@ jobs:
         run: npm version $env:RELEASE_VERSION --no-git-tag-version --allow-same-version
         shell: pwsh
       - name: Preparar atualizador GitHub do proprio repositorio
+        env:
+          FROTA_INSPECTION_PUBLIC_KEY: ${{ vars.FROTA_INSPECTION_PUBLIC_KEY }}
+          FROTA_PUBLIC_KEY: ${{ vars.FROTA_PUBLIC_KEY }}
         run: node tooling/prepare-update-build.mjs
-      - name: Compilar instalador Windows NSIS
-        run: npm run build:win
+      - name: Compilar instalador comercial Windows NSIS
+        run: npm run build:win:commercial
+      - name: Empacotar GPS opcional
+        run: npm run package:gps
+      - name: Assinar instalador antes da publicação
+        if: inputs.publish_release == true && steps.version.outputs.already_released != 'true'
+        env:
+          FROTA_SIGNING_KEY: ${{ secrets.FROTA_SIGNING_KEY }}
+        run: node tooling/sign-installer.mjs
       - name: Validar instalador, latest.yml, blockmap e SHA-256
         shell: pwsh
         run: |
@@ -105,6 +115,8 @@ jobs:
           if (@(Get-ChildItem release -Filter '*.blockmap' -File).Count -eq 0) { throw 'NSIS blockmap ausente' }
           $hash = (Get-FileHash -Algorithm SHA256 $file.FullName).Hash.ToLowerInvariant()
           "$hash  $($file.Name)" | Set-Content -Encoding ascii release/SHA256SUMS.txt
+          $gpsHash = (Get-FileHash -Algorithm SHA256 release/ArtiSys-GPS.zip).Hash.ToLowerInvariant()
+          "$gpsHash  ArtiSys-GPS.zip" | Add-Content -Encoding ascii release/SHA256SUMS.txt
           @{product='fleet-maintenance';version=$env:RELEASE_VERSION;commit=$env:GITHUB_SHA;filename=$file.Name;sha256=$hash;sizeBytes=$file.Length;tested='phase5';legacyDatabaseCertification='not-run-no-legacy-db'} | ConvertTo-Json | Set-Content -Encoding utf8 release/DELIVERY-MANIFEST.json
           Write-Host "Installer=$($file.Name); SHA256=$hash"
       - name: Salvar instalador e evidencias
@@ -112,6 +124,7 @@ jobs:
         with:
           name: ArtiSys-Frota-Standalone-Windows
           path: |
+            release/ArtiSys-GPS.zip
             release/ArtiSys-Frota-Setup-*.exe
             release/*.blockmap
             release/latest.yml
@@ -137,7 +150,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $assets = @((Get-ChildItem release -File | Where-Object { $_.Name -match '^ArtiSys-Frota-Setup-.*\.exe$|\.blockmap$|^latest\.yml$|^SHA256SUMS\.txt$|^DELIVERY-MANIFEST\.json$' }) | ForEach-Object FullName)
+          $assets = @((Get-ChildItem release -File | Where-Object { $_.Name -match '^ArtiSys-Frota-Setup-.*\.exe$|\.blockmap$|^latest\.yml$|^ArtiSys-GPS\.zip$|^SHA256SUMS\.txt$|^DELIVERY-MANIFEST\.json$' }) | ForEach-Object FullName)
           gh release create $env:RELEASE_TAG @assets --title "ArtiSys Frota $env:RELEASE_VERSION" --target $env:GITHUB_SHA --notes "Build Windows aprovado por testes e QA, com atualizacao estilo ArtiSys PDV." --draft
           if ($LASTEXITCODE -ne 0) { throw 'Falha ao criar release draft' }
       - name: Sincronizar instalador com Google Drive

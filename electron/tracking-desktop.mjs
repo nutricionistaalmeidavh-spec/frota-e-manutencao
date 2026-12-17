@@ -1,4 +1,6 @@
-import {safeStorage,shell} from 'electron';
+import {createPrivateGps} from '../runtime/private-gps.mjs'
+import {diagnostics} from '../runtime/diagnostics.mjs'
+import {safeStorage} from 'electron';
 import {mkdir,readFile,writeFile,rename} from 'node:fs/promises';
 import {join} from 'node:path';
 import {execFile} from 'node:child_process';
@@ -8,7 +10,14 @@ const exec=promisify(execFile);
 const ps=process.env.SystemRoot?join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'):'powershell.exe';
 const literal=s=>"'"+String(s).replaceAll("'","''")+"'";
 export function createDesktopTracking({dataDir,resourceDir}){
+ async function importProvisioned(){
+  const command="$s=ConvertTo-SecureString ([IO.File]::ReadAllText((Join-Path $env:LOCALAPPDATA 'ArtiSys-GPS.dpapi'))); (New-Object Net.NetworkCredential('', $s)).Password"
+  const {stdout}=await exec(ps,['-NoProfile','-NonInteractive','-Command',command],{windowsHide:true,timeout:10000})
+  await configure({token:stdout.trim(),publicUrl:(await getConfig()).publicUrl})
+ }
  const file=join(dataDir,'tracking-config.json'),script=join(resourceDir,'tracking-service.ps1');
+ const relay=createPrivateGps(dataDir)
+ void relay.restore()
  let cachedStatus=null,statusAt=0;
  async function getConfig(){
   try{const saved=JSON.parse(await readFile(file,'utf8'));if(!safeStorage.isEncryptionAvailable())return {};
@@ -16,9 +25,10 @@ export function createDesktopTracking({dataDir,resourceDir}){
   }catch{return {}}
  }
  async function configure(input){
-  const config=validateTrackingConfig(input);
+  const config=validateTrackingConfig({...input,token:input.token||(await getConfig()).token});
   if(!safeStorage.isEncryptionAvailable())throw Error('O Windows não disponibilizou armazenamento seguro de credenciais.');
   const candidate=createTraccarClient({getConfig:async()=>config});
+  await candidate.checkAccess();
   if(!(await candidate.status()).online)throw Error('Token inválido ou servidor local indisponível.');
   await mkdir(dataDir,{recursive:true});
   const tmp=file+'.new';
@@ -33,28 +43,25 @@ export function createDesktopTracking({dataDir,resourceDir}){
  }
  let running=false;
  async function serviceControl(action){
-  if(action==='status')return status();
-  if(process.platform!=='win32'||!['install','start','stop','tunnel','tunnel-stop','backup','restore','retention','hardware','phones'].includes(action))throw Error('Operação não permitida.');
+  if(action==='diagnose')return diagnostics(api,relay)
+  if(action==='status')return {...await status(),relay:relay.status()};
+  if(process.platform!=='win32'||!['install','start','stop','tunnel','tunnel-stop','backup','restore','retention','hardware','phones','renew'].includes(action))throw Error('Operação não permitida.');
   if(running)throw Error('Já existe uma operação de serviço em andamento.');
   running=true;
   try{
    const arg='-NoProfile -ExecutionPolicy Bypass -File "'+script+'" -Action '+action;
    const command="$p=Start-Process -FilePath "+literal(ps)+" -ArgumentList "+literal(arg)+" -Verb RunAs -Wait -PassThru; exit $p.ExitCode";
    await exec(ps,['-NoProfile','-NonInteractive','-Command',command],{windowsHide:true,timeout:900000});
+   if(['install','renew'].includes(action))await importProvisioned()
+   if(action==='phones')await relay.change(null)
    cachedStatus=null;return status();
   }catch{throw Error('A operação foi cancelada ou falhou. Confira os serviços e o log local da instalação.')}
   finally{running=false}
  }
- async function approveStarter({deviceId,identity}){
-  if(running||process.platform!=='win32'||!Number.isSafeInteger(deviceId)||deviceId<1||!/^[a-f0-9]{64}$/.test(identity))throw Error('Verificação local indisponível.')
-  running=true
-  try{
-   const arg='-NoProfile -ExecutionPolicy Bypass -File "'+script+'" -Action starterCheck -DeviceId '+deviceId+' -Identity '+identity
-   const command="$p=Start-Process -FilePath "+literal(ps)+" -ArgumentList "+literal(arg)+" -Verb RunAs -Wait -PassThru; exit $p.ExitCode"
-   await exec(ps,['-NoProfile','-NonInteractive','-Command',command],{windowsHide:true,timeout:60000})
-  }catch{throw Error('Verifique a aprovação técnica do FMB920, a fila de comandos e a confirmação do Windows.')}
-  finally{running=false}
+ // No commissioned devices. Never accept a locally edited approval file.
+ async function approveStarter(){
+  throw Error('Comandos remotos desativados até homologação técnica. Use a baixa presencial após verificação.')
  }
  const api=createTraccarClient({getConfig,configure,serviceControl,approveStarter});
- return Object.freeze({api,configure:async input=>{await configure(input);return api.status()},status,serviceControl,openPanel:()=>shell.openExternal('http://127.0.0.1:8082')});
+ return Object.freeze({api,getConfig,relay,configure:async input=>{await configure(input);return api.status()},status,serviceControl});
 }

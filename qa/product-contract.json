@@ -101,6 +101,8 @@
       "emitDossier"
     ],
     "settings": [
+      "signedDocument",
+      "account",
       "backup",
       "restore",
       "saveCompany"
@@ -124,6 +126,7 @@
       "save"
     ],
     "fuelings": [
+      "correct",
       "create"
     ],
     "tires": [
@@ -169,6 +172,8 @@
       "save"
     ],
     "tracking": [
+      "acknowledge",
+      "manualRelease",
       "guard",
       "starterLog",
       "starter",

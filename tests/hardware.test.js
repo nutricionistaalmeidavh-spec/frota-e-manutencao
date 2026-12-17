@@ -51,7 +51,9 @@ test('IMEI, protocolos e duplicidade, sem identificador exposto',async()=>{
   assert.ok(ps.includes(name+".port'>"+port+"<"))
   assert.ok(ps.includes(name+".address'>127.0.0.1<"))
  }
- assert.match(ps,/ADD CONSTRAINT artisys_live_/)
+ assert.match(ps,/api\/protocols\//)
+ assert.doesNotMatch(ps,/UPDATE tc_protocols|ALTER TABLE tc_commands_queue/)
+ assert.match(ps,/limitCommands=\$true/)
 })
 test('vigilância, ignição, tensão e perda de sinal',async()=>{
  const {a,screen,pos,list}=await setup()
@@ -112,4 +114,35 @@ test('cliente aceita apenas ticket de uso único e rejeita HTTP 202',async()=>{
  await assert.rejects(api.sendStarter(t),/imediata/)
  await assert.rejects(api.sendStarter(t),/expirada/)
  assert.equal(calls.filter(x=>x.endsWith('/send')).length,1)
+})
+
+test('baixa presencial exige autenticação e permite trocar o FMB920 sem comando remoto',async()=>{
+ const {a,context,api,tables,sent}=await setup()
+ api.updateDevice=async()=>({})
+ tables.set('tracking.starter-log',new Map([['old',{id:'old',version:1,payload:{
+  action:'inhibit',assetId:'V',deviceId:1,result:'Pendente de verificação',at:'2000-01-01T00:00:00Z'
+ }}]]))
+ await assert.rejects(a.revoke(req),/Libere/)
+ const form={...req,reason:'Laudo 1',technician:'Técnico'}
+ await assert.rejects(a.manualRelease({...form,password:'incorrect'},context))
+ await a.manualRelease(form,context)
+ assert.equal((await a.revoke(req)).revoked,true)
+ assert.equal(sent.length,0)
+ assert.equal((await a.starterLog(req,context))[0].technician,'Técnico')
+})
+
+test('histórico respeita a janela de cada vínculo e exclui o intervalo sem dispositivo',async()=>{
+ const {a,api,tables}=await setup()
+ const link=tables.get('tracking.links').get('V').payload
+ link.periods=[{deviceId:9,linkedAt:'2026-01-02T00:00:00.000Z',revokedAt:'2026-01-03T00:00:00.000Z'}]
+ link.linkedAt='2026-01-04T00:00:00.000Z'
+ const requests=[]
+ api.history=async(id,range)=>{
+  requests.push([id,range.from.slice(0,10),range.to.slice(0,10)])
+  return [{deviceId:id,id,latitude:1,longitude:2,fixTime:range.from,valid:true}]
+ }
+ api.trips=api.stops=api.events=async()=>[]
+ const result=await a.history({assetId:'V',from:'2026-01-01',to:'2026-01-05'})
+ assert.deepEqual(requests,[[9,'2026-01-02','2026-01-03'],[1,'2026-01-04','2026-01-05']])
+ assert.deepEqual(result.points.map(p=>p.deviceId),[9,1])
 })

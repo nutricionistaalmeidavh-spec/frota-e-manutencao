@@ -8,6 +8,7 @@ on:
       - 'src/tracking.js'
       - 'src/hardware.js'
       - 'tooling/qa-tracking-real.mjs'
+      - 'tooling/qa-hardware-ingestion.mjs'
       - 'tooling/tracking-demo.mjs'
       - 'tests/tracking-demo.test.js'
       - 'src/dashboard.js'
@@ -23,6 +24,7 @@ on:
       - 'src/tracking.js'
       - 'src/hardware.js'
       - 'tooling/qa-tracking-real.mjs'
+      - 'tooling/qa-hardware-ingestion.mjs'
       - 'tooling/tracking-demo.mjs'
       - 'tests/tracking-demo.test.js'
       - 'src/dashboard.js'
@@ -54,7 +56,11 @@ jobs:
           & vendor/tracking/tracking-service.ps1 -Action install
       - name: Smoke test local API and one simulated device
         timeout-minutes: 3
-        run: node tooling/qa-tracking-real.mjs --smoke
+        shell: powershell
+        run: |
+          $secret=ConvertTo-SecureString ([IO.File]::ReadAllText((Join-Path $env:LOCALAPPDATA 'ArtiSys-GPS.dpapi')))
+          $env:GPS_TEST_TOKEN=(New-Object Net.NetworkCredential('', $secret)).Password
+          node tooling/qa-tracking-real.mjs --smoke
       - name: Verify loopback listeners and backup
         timeout-minutes: 2
         shell: powershell
@@ -68,13 +74,23 @@ jobs:
           if(!$dump -or $dump.Length -lt 100){throw 'Backup missing'}
       - name: Check opt-in hardware ports and return to phone mode
         shell: powershell
-        timeout-minutes: 3
+        timeout-minutes: 6
         run: |
+          & vendor/tracking/tracking-service.ps1 -Action renew
           & vendor/tracking/tracking-service.ps1 -Action hardware
           foreach ($port in @(5023,5027)) {
             $sockets=Get-NetTCPConnection -State Listen -LocalPort $port
             if(!$sockets -or ($sockets | Where-Object {$_.LocalAddress -ne '127.0.0.1'})){throw "Unexpected GPS bind on $port"}
           }
+          $file = Get-ChildItem "$env:ProgramData\ArtiSys Tracking\backups\*.dump" | Select-Object -First 1
+          & vendor/tracking/tracking-service.ps1 -Action restore -RestoreFile $file.Name -ConfirmRestore
+          foreach ($port in @(5023,5027)) {
+            if (!(Get-NetTCPConnection -State Listen -LocalPort $port -LocalAddress 127.0.0.1)) {throw "Missing port after restore: $port"}
+          }
+          $secret=ConvertTo-SecureString ([IO.File]::ReadAllText((Join-Path $env:LOCALAPPDATA 'ArtiSys-GPS.dpapi')))
+          $env:GPS_TEST_TOKEN=(New-Object Net.NetworkCredential('', $secret)).Password
+          node tooling/qa-hardware-ingestion.mjs
+          if ($LASTEXITCODE -ne 0) {throw 'Falha na telemetria fisica simulada'}
           & vendor/tracking/tracking-service.ps1 -Action phones
           if(Get-NetTCPConnection -State Listen -LocalPort 5023,5027 -ErrorAction SilentlyContinue){throw 'Unexpected hardware listener'}
       - name: Validate optional retention on test telemetry
