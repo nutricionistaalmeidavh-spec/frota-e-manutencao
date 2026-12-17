@@ -25,14 +25,26 @@ const GROWING = [
 ];
 async function temporary(t) {
   const dir = await mkdtemp(join(tmpdir(), 'frota-p15-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  return dir;
+  const cleanups = [];
+  // node:test runs after hooks in registration order; close handles before removing files on Windows.
+  t.after(async () => {
+    for (const cleanup of cleanups.reverse()) await cleanup();
+    await rm(dir, { recursive: true, force: true });
+  });
+  return { dir, defer: (cleanup) => cleanups.push(cleanup) };
 }
 async function database(t) {
-  const dbPath = join(await temporary(t), 'db.sqlite');
+  const { dir, defer } = await temporary(t);
+  const dbPath = join(dir, 'db.sqlite');
   const db = await openProductPersistence({ dbPath, productId: 'fleet-maintenance' });
-  t.after(() => db.close().catch(() => {}));
-  return { db, dbPath };
+  let closed = false;
+  const close = async () => {
+    if (closed) return;
+    await db.close();
+    closed = true;
+  };
+  defer(close);
+  return { db, dbPath, close, defer };
 }
 const days = (n) => new Date(Date.now() - n * 86400000).toISOString();
 
@@ -232,28 +244,34 @@ test('lançamentos paginados trazem totais do filtro inteiro', async (t) => {
 });
 
 test('índices entram em banco existente sem tocar nos registros', async (t) => {
-  const { db, dbPath } = await database(t);
+  const { db, dbPath, close, defer } = await database(t);
   await fill(db);
   const before = await db.listRecords('fleet.fuelings');
-  await db.close();
+  await close();
   const raw = new DatabaseSync(dbPath);
-  raw.exec('DROP INDEX idx_artisys_q_fuel_odometer');
-  raw.exec('DROP INDEX idx_artisys_q_alert_date; CREATE INDEX idx_artisys_q_alert_date ON __artisys_records(id)');
-  raw.close();
+  try {
+    raw.exec('DROP INDEX idx_artisys_q_fuel_odometer');
+    raw.exec('DROP INDEX idx_artisys_q_alert_date; CREATE INDEX idx_artisys_q_alert_date ON __artisys_records(id)');
+  } finally {
+    raw.close();
+  }
   const reopened = await openProductPersistence({ dbPath, productId: 'fleet-maintenance' });
-  t.after(() => reopened.close());
+  defer(() => reopened.close());
   assert.deepEqual(await reopened.listRecords('fleet.fuelings'), before);
   const check = new DatabaseSync(dbPath);
-  const sql = (name) => check.prepare('SELECT sql FROM sqlite_master WHERE name=?').get(name)?.sql ?? '';
-  assert.match(sql('idx_artisys_q_fuel_odometer'), /fleet\.fuelings/);
-  assert.match(sql('idx_artisys_q_alert_date'), /tracking\.alerts/);
-  check.close();
+  try {
+    const sql = (name) => check.prepare('SELECT sql FROM sqlite_master WHERE name=?').get(name)?.sql ?? '';
+    assert.match(sql('idx_artisys_q_fuel_odometer'), /fleet\.fuelings/);
+    assert.match(sql('idx_artisys_q_alert_date'), /tracking\.alerts/);
+  } finally {
+    check.close();
+  }
 });
 
 test('vigilância grava contatos em lote, sem acumular histórico, e limita alertas lidos', async (t) => {
-  const dir = await temporary(t);
+  const { dir, defer } = await temporary(t);
   const host = await createStandaloneHost({ dataDir: join(dir, 'data') });
-  t.after(() => host.close());
+  defer(() => host.close());
   const watch = createWatch(host.persistence, {});
   const links = Array.from({ length: 50 }, (_, i) => ({ deviceId: i + 1, active: true, guardedAt: days(1) }));
   for (const minutesAgo of [9, 6, 3]) {
