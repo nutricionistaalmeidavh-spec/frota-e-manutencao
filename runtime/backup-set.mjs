@@ -10,6 +10,9 @@ async function check(dir,name){
  if(sha256!==(await readFile(join(dir,name+'.sha256'),'utf8')).trim())throw Error('Checksum inválido em '+name)
  return {name,sha256,at:(await stat(join(dir,name))).mtime.toISOString()}
 }
+export async function validateLocalSet(dir,id){
+ return Promise.all(['.sqlite','.journal'].map(suffix=>check(dir,id+suffix)))
+}
 export async function exportSet(dir,external,id){
  const files=[]
  for(const suffix of ['.sqlite','.journal']){

@@ -1,3 +1,4 @@
+import {AsyncLocalStorage} from 'node:async_hooks'
 import {credentials,installationId} from './credentials.mjs'
 import {claimDirectory} from './coordination.mjs'
 import {openJournal} from './journal.mjs'
@@ -15,7 +16,8 @@ const hash=async path=>createHash('sha256').update(await readFile(path)).digest(
 function validate(path,migrations){const db=new DatabaseSync(path,{readOnly:true});try{if(db.prepare('PRAGMA integrity_check').all().some(r=>r.integrity_check!=='ok'))throw Error('Backup SQLite corrompido.');if(db.prepare("SELECT value FROM __artisys_meta WHERE key='product_id'").get()?.value!==PID)throw Error('Backup de outro produto.');for(const m of migrations){const r=db.prepare('SELECT checksum FROM __artisys_migrations WHERE id=?').get(m.id);if(!r||r.checksum!==createHash('sha256').update(m.sql).digest('hex'))throw Error('Migration incompatível no backup.')}}finally{db.close()}}
 export async function createStandaloneHost({dataDir,backupDir=join(dataDir,'backups'),trackingApi}={}){
  await mkdir(dataDir,{recursive:true});await mkdir(backupDir,{recursive:true});
- const dbPath=join(dataDir,DB),m=await loadSqlMigrations([{namespace:'frota',dir:fdir},{namespace:'manutencao',dir:mdir}]),open=()=>openProductPersistence({dbPath,productId:PID,migrations:m});
+ const authors=new AsyncLocalStorage()
+ const dbPath=join(dataDir,DB),m=await loadSqlMigrations([{namespace:'frota',dir:fdir},{namespace:'manutencao',dir:mdir}]),open=()=>openProductPersistence({dbPath,productId:PID,migrations:m,getActor:()=>authors.getStore()});
  const release=claimDirectory(dataDir)
  try{
  let cur=await open(),tail=Promise.resolve();
@@ -39,6 +41,6 @@ export async function createStandaloneHost({dataDir,backupDir=join(dataDir,'back
  }
  return await closed(async()=>{await snapshot('safety-'+Date.now()+'-'+randomUUID());await rename(temp,dbPath);return {restored:true,backupId:id}})}finally{await rm(temp,{force:true})}})};
  r.signed=credentials({installation:await installationId(dataDir),persistence:p,api:trackingApi})
- const presentation=createFleetMaintenancePresentation({persistence:p,recovery:r,trackingApi});return {persistence:p,recovery:r,presentation,backend:createRpcBackend({presentation}),close:()=>serial(async()=>{const old=cur;cur=null;if(old){try{journal.close();await old.close()}finally{release()}}})}
+ const presentation=createFleetMaintenancePresentation({persistence:p,recovery:r,trackingApi});return {persistence:p,recovery:r,presentation,backend:createRpcBackend({presentation,runAs:(actor,fn)=>authors.run(actor,fn)}),close:()=>serial(async()=>{const old=cur;cur=null;if(old){try{journal.close();await old.close()}finally{release()}}})}
  }catch(err){release();throw err}
 }

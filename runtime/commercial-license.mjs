@@ -78,7 +78,7 @@ export function commercialLicense({required=false,root,storage,fetchImpl=fetch,n
   if(!r.ok)throw Error('Ativação recusada. Confira seu e-mail, o código e a validade da licença.')
   const data=await r.json()
   if(data.product!==product||data.accountEmail!==email||typeof data.licenseId!=='string'||!data.licenseId||
-     data.active===false||!validDate(data.expiresAt)||(data.expiresAt&&Date.parse(data.expiresAt)<=now()))
+     data.active!==true||!validDate(data.expiresAt)||(data.expiresAt&&Date.parse(data.expiresAt)<=now()))
    throw Error('Licença inválida para o ArtiSys Frota.')
   await save({product,installationId:device,licenseId:data.licenseId,expiresAt:data.expiresAt,active:true})
   return view()
