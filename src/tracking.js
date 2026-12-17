@@ -38,6 +38,16 @@ export function positionView(p) {
     address: typeof p.address === 'string' && p.address.trim() ? p.address.trim().slice(0, 240) : null,
   };
 }
+// Fresh device IDs have no previous link history; a first buffered report may have an older fix.
+// Rotated IDs must never display a fix belonging to an earlier association.
+export function positionForLink(position, link) {
+  if (!position || position.deviceId !== link.deviceId) return null;
+  const reused = (link.periods ?? []).some((period) => period.deviceId === link.deviceId);
+  if (reused && position.fixTime < link.linkedAt) return null;
+  if (position.serverTime && position.serverTime < link.linkedAt) return null;
+  if (link.revokedAt && (position.fixTime > link.revokedAt || position.serverTime > link.revokedAt)) return null;
+  return position;
+}
 const R = 6371000,
   rad = (x) => (x * Math.PI) / 180;
 export function distanceMeters(a, b) {
@@ -169,11 +179,7 @@ export function createTrackingService({ persistence, fleet, security, api = unav
         const p = r.payload,
           d = byDevice.get(p.deviceId),
           v = byAsset.get(p.assetId),
-          candidate = pos.get(p.deviceId),
-          last =
-            candidate && candidate.fixTime >= p.linkedAt && (!p.revokedAt || candidate.fixTime <= p.revokedAt)
-              ? candidate
-              : null;
+          last = positionForLink(pos.get(p.deviceId), p);
         const { live, parked, lossAt } = signalState(
           byContact.get(p.deviceId) ?? p,
           status.online && !error ? d : null,

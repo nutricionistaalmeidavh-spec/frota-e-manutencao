@@ -329,3 +329,16 @@ test('motorista vê só a viagem atribuída e não recebe valores financeiros', 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+import { positionForLink } from '../src/tracking.js';
+test('primeiro GPS atrasado é aceito; posição de vínculo anterior não reaparece após rotação', () => {
+  const linkedAt = '2026-12-17T12:00:00.500Z';
+  const link = { deviceId: 42, linkedAt };
+  const buffered = { deviceId: 42, fixTime: '2026-12-17T11:55:00.000Z', serverTime: '2026-12-17T12:00:01.000Z' };
+  assert.equal(positionForLink(buffered, link), buffered);
+  assert.equal(positionForLink({ ...buffered, serverTime: '2026-12-17T11:59:00.000Z' }, link), null);
+  const rotated = { ...link, periods: [{ deviceId: 42, linkedAt: '2026-12-16T12:00:00.000Z' }] };
+  assert.equal(positionForLink(buffered, rotated), null);
+  const valid = { ...buffered, fixTime: '2026-12-17T12:00:01.000Z' };
+  assert.equal(positionForLink(valid, rotated), valid);
+});

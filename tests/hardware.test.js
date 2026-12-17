@@ -58,6 +58,7 @@ async function setup() {
   const screen = createTrackingService({ persistence, fleet: { vehicles }, api, security }).screens.tracking;
   const a = screen.actions;
   await a.link({ assetId: 'V', hardware });
+  pos.fixTime = pos.serverTime = list[0].lastUpdate = new Date().toISOString();
   return { a, screen, api, list, pos, sent, context: { actor }, tables };
 }
 test('IMEI, protocolos e duplicidade, sem identificador exposto', async () => {
@@ -84,7 +85,7 @@ test('IMEI, protocolos e duplicidade, sem identificador exposto', async () => {
 test('vigilância, ignição, tensão e perda de sinal', async () => {
   const { a, screen, pos, list } = await setup();
   await a.guard({ ...req, enabled: true });
-  pos.fixTime = new Date().toISOString();
+  pos.fixTime = pos.serverTime = new Date().toISOString();
   pos.attributes.motion = true;
   const read = async () => (await screen.load()).rows[0].payload;
   const p = await read();
