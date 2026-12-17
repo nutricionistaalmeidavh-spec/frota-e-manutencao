@@ -108,7 +108,17 @@ export function createFleetFueling({
 export function createFleetRepositories(p) {
   const queries = createQueries(p);
   const rawVehicles = createEntityRepository(p, { collection: 'fleet.vehicles', idOf: (v) => v.assetId });
-  const project = (record, meters) => record ? {...record,payload:{...record.payload,odometer:Math.max(Number(record.payload.odometer??0),meters?.odometer??0),hourmeter:Math.max(Number(record.payload.hourmeter??0),meters?.hourmeter??0)}}:record;
+  const project = (record, meters) =>
+    record
+      ? {
+          ...record,
+          payload: {
+            ...record.payload,
+            odometer: Math.max(Number(record.payload.odometer ?? 0), meters?.odometer ?? 0),
+            hourmeter: Math.max(Number(record.payload.hourmeter ?? 0), meters?.hourmeter ?? 0),
+          },
+        }
+      : record;
   async function measuredOdometers(assetId) {
     const only = (field) => (assetId == null ? [] : [[field, 'eq', assetId]]);
     const [fuel, freights, departures, maintenance, legacy, plans] = await Promise.all([
@@ -122,19 +132,49 @@ export function createFleetRepositories(p) {
         max: ['odometerEnd'],
         where: [['status', 'eq', 'completed'], ...only('vehicleAssetId')],
       }),
-      queries.aggregate('freight.orders',{groupBy:['vehicleAssetId'],max:['odometerStart'],where:[['status','in',['in-transit','completed','cancelled']],...only('vehicleAssetId')]}),
-      queries.aggregate('maintenance.work-orders',{groupBy:['assetId','meterMetric'],max:['meterReading'],where:[['status','eq','completed'],['type','eq','preventive'],['meterMetric','in',['odometer','hourmeter']],...only('assetId')]}),
-      queries.aggregate('maintenance.work-orders',{groupBy:['assetId','sourceRef'],max:['meterReading'],where:[['status','eq','completed'],['type','eq','preventive'],['meterMetric','empty',null],...only('assetId')]}),
-      queries.select('maintenance.plans',{fields:['$id','assetId','trigger.metric'],where:only('assetId')}),
+      queries.aggregate('freight.orders', {
+        groupBy: ['vehicleAssetId'],
+        max: ['odometerStart'],
+        where: [['status', 'in', ['in-transit', 'completed', 'cancelled']], ...only('vehicleAssetId')],
+      }),
+      queries.aggregate('maintenance.work-orders', {
+        groupBy: ['assetId', 'meterMetric'],
+        max: ['meterReading'],
+        where: [
+          ['status', 'eq', 'completed'],
+          ['type', 'eq', 'preventive'],
+          ['meterMetric', 'in', ['odometer', 'hourmeter']],
+          ...only('assetId'),
+        ],
+      }),
+      queries.aggregate('maintenance.work-orders', {
+        groupBy: ['assetId', 'sourceRef'],
+        max: ['meterReading'],
+        where: [
+          ['status', 'eq', 'completed'],
+          ['type', 'eq', 'preventive'],
+          ['meterMetric', 'empty', null],
+          ...only('assetId'),
+        ],
+      }),
+      queries.select('maintenance.plans', { fields: ['$id', 'assetId', 'trigger.metric'], where: only('assetId') }),
     ]);
     const result = new Map();
-    const keep = (id,metric,value)=>{if(!id||!['odometer','hourmeter'].includes(metric)||!Number.isFinite(value)||value<0)return;const r=result.get(id)??{};r[metric]=Math.max(r[metric]??0,value);result.set(id,r)};
-    for (const x of fuel) keep(x.assetId,'odometer',x.max.odometer);
-    for (const x of freights) keep(x.vehicleAssetId,'odometer',x.max.odometerEnd);
-    for (const x of departures) keep(x.vehicleAssetId,'odometer',x.max.odometerStart);
-    for (const x of maintenance) keep(x.assetId,x.meterMetric,x.max.meterReading);
-    const planById=new Map(plans.map(p=>[p.$id,p]));
-    for(const x of legacy){const plan=planById.get(x.sourceRef);if(plan?.assetId===x.assetId)keep(x.assetId,plan['trigger.metric'],x.max.meterReading)}
+    const keep = (id, metric, value) => {
+      if (!id || !['odometer', 'hourmeter'].includes(metric) || !Number.isFinite(value) || value < 0) return;
+      const r = result.get(id) ?? {};
+      r[metric] = Math.max(r[metric] ?? 0, value);
+      result.set(id, r);
+    };
+    for (const x of fuel) keep(x.assetId, 'odometer', x.max.odometer);
+    for (const x of freights) keep(x.vehicleAssetId, 'odometer', x.max.odometerEnd);
+    for (const x of departures) keep(x.vehicleAssetId, 'odometer', x.max.odometerStart);
+    for (const x of maintenance) keep(x.assetId, x.meterMetric, x.max.meterReading);
+    const planById = new Map(plans.map((p) => [p.$id, p]));
+    for (const x of legacy) {
+      const plan = planById.get(x.sourceRef);
+      if (plan?.assetId === x.assetId) keep(x.assetId, plan['trigger.metric'], x.max.meterReading);
+    }
 
     return result;
   }

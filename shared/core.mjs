@@ -245,7 +245,10 @@ export function createProductSecurity(persistence, { productId, policyDefinition
             : presentationAccess.defaultRead;
     };
   const attempts = new Map();
-  const asUser=(u,origin,fn)=>persistence.withActor?persistence.withActor({id:u.id,username:u.username,roles:u.roles,origin},fn):fn();
+  const asUser = (u, origin, fn) =>
+    persistence.withActor
+      ? persistence.withActor({ id: u.id, username: u.username, roles: u.roles, origin }, fn)
+      : fn();
   async function byName(n) {
     return (await persistence.listRecords(uc)).find((r) => r.payload.username === String(n).toLowerCase());
   }
@@ -317,7 +320,7 @@ export function createProductSecurity(persistence, { productId, policyDefinition
           roles,
           active: true,
         };
-      await asUser(u,'bootstrap',()=>persistence.putRecord(uc, id, u, { expectedVersion: 0 }));
+      await asUser(u, 'bootstrap', () => persistence.putRecord(uc, id, u, { expectedVersion: 0 }));
       return { id, username: u.username, roles };
     },
     async accounts() {
@@ -388,7 +391,7 @@ export function createProductSecurity(persistence, { productId, policyDefinition
         epoch: (u.epoch ?? 0) + 1,
       };
       delete next.recoveryHash;
-      await asUser(u,'recovery',()=>persistence.putRecord(uc, row.id, next, { expectedVersion: row.version }));
+      await asUser(u, 'recovery', () => persistence.putRecord(uc, row.id, next, { expectedVersion: row.version }));
       attempts.delete('local:' + u.username);
       return true;
     },
@@ -410,7 +413,7 @@ export function createProductSecurity(persistence, { productId, policyDefinition
           expiresAt: new Date(Date.now() + 28800000).toISOString(),
           revokedAt: null,
         };
-      await asUser(u,source,()=>persistence.putRecord(sc, s.id, s, { expectedVersion: 0 }));
+      await asUser(u, source, () => persistence.putRecord(sc, s.id, s, { expectedVersion: 0 }));
       return { token, session: { ...s, tokenHash: undefined } };
     },
     authenticateSession: (a) => auth(a),
@@ -419,7 +422,7 @@ export function createProductSecurity(persistence, { productId, policyDefinition
       const x = await auth(a),
         r = await persistence.getRecord(sc, x.session.id),
         next = { ...r.payload, revokedAt: new Date().toISOString() };
-      await asUser(x.user,'logout',()=>persistence.putRecord(sc, next.id, next, { expectedVersion: r.version }));
+      await asUser(x.user, 'logout', () => persistence.putRecord(sc, next.id, next, { expectedVersion: r.version }));
       return next;
     },
   });

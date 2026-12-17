@@ -1,5 +1,5 @@
 import { Activation } from './activation.jsx';
-import {ReadingHistory} from './reading-history.jsx';
+import { ReadingHistory } from './reading-history.jsx';
 import { Accounts, SignedDocuments } from './accounts.jsx';
 import { CompanySettings } from './company-settings.jsx';
 import './p6.css';
@@ -392,7 +392,10 @@ function App() {
         }),
       );
       const prepared = defaultDraft(getActionFields(screen, action, { selected, ...lookup }), selected);
-      if(screen==='readings'&&action==='save'){prepared.odometer='';prepared.hourmeter=''}
+      if (screen === 'readings' && action === 'save') {
+        prepared.odometer = '';
+        prepared.hourmeter = '';
+      }
       initialDraft.current = { ...prepared };
       setPanel(action);
       setMessage(null);
@@ -444,9 +447,15 @@ function App() {
     setBusy(true);
     const action = panel;
     try {
-      if(screen==='readings'&&action==='save'){if(input.odometer==null&&input.hourmeter==null)throw Error('Informe ao menos uma leitura.');input.confirmMeasurement=true;}
-      if ((screen === 'fuelings' && action === 'create')||(screen==='readings'&&action==='save')) {
-        const km = screen==='readings'?selected?.payload?.odometer:vehicles.find((v) => v.assetId === input.assetId)?.odometer;
+      if (screen === 'readings' && action === 'save') {
+        if (input.odometer == null && input.hourmeter == null) throw Error('Informe ao menos uma leitura.');
+        input.confirmMeasurement = true;
+      }
+      if ((screen === 'fuelings' && action === 'create') || (screen === 'readings' && action === 'save')) {
+        const km =
+          screen === 'readings'
+            ? selected?.payload?.odometer
+            : vehicles.find((v) => v.assetId === input.assetId)?.odometer;
         if (km > 0 && input.odometer > Number(km) + 50000) {
           if (!confirm('Salto acima de 50.000 km. Confirma a leitura de ' + input.odometer + ' km?')) return;
           input.confirmJump = true;
@@ -673,7 +682,16 @@ function App() {
                   <TrackingWorkspace backend={backend} auth={auth} initial={data} />
                 </Suspense>
               )}
-              {screen==='readings'&&<ReadingHistory backend={backend} auth={auth} rows={data.rows??[]} canCorrect={Object.hasOwn(permitted,'correct')} reload={()=>setRefresh(n=>n+1)} revision={refresh}/>}
+              {screen === 'readings' && (
+                <ReadingHistory
+                  backend={backend}
+                  auth={auth}
+                  rows={data.rows ?? []}
+                  canCorrect={Object.hasOwn(permitted, 'correct')}
+                  reload={() => setRefresh((n) => n + 1)}
+                  revision={refresh}
+                />
+              )}
               {isLedger && (
                 <LedgerFilters {...{ screen, financialScope, setChosen, setPage, setFinancialScope, vehicles, data }} />
               )}

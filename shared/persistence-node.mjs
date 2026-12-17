@@ -26,14 +26,27 @@ const row = (r) =>
         deletedAt: r.deleted_at ?? null,
       }
     : null;
-export async function openProductPersistence({ dbPath, productId, migrations = [],getActor=()=>null }) {
+export async function openProductPersistence({ dbPath, productId, migrations = [], getActor = () => null }) {
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
   db.exec(schema);
-  if(!db.prepare('PRAGMA table_info(__artisys_record_history)').all().some(c=>c.name==='actor_json'))db.exec('ALTER TABLE __artisys_record_history ADD COLUMN actor_json TEXT');
-  const author=()=>JSON.stringify(getActor()??{username:'system',roles:[],origin:'system'});
-  db.exec('CREATE TABLE IF NOT EXISTS __artisys_audit(sequence INTEGER PRIMARY KEY AUTOINCREMENT,collection TEXT NOT NULL,id TEXT NOT NULL,operation TEXT NOT NULL,version INTEGER NOT NULL,actor_json TEXT NOT NULL,occurred_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_artisys_audit_collection ON __artisys_audit(collection,sequence);');
-  const audit=(c,id,op,v,at)=>db.prepare('INSERT INTO __artisys_audit(collection,id,operation,version,actor_json,occurred_at) VALUES(?,?,?,?,?,?)').run(c,id,op,v,author(),at);
+  if (
+    !db
+      .prepare('PRAGMA table_info(__artisys_record_history)')
+      .all()
+      .some((c) => c.name === 'actor_json')
+  )
+    db.exec('ALTER TABLE __artisys_record_history ADD COLUMN actor_json TEXT');
+  const author = () => JSON.stringify(getActor() ?? { username: 'system', roles: [], origin: 'system' });
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS __artisys_audit(sequence INTEGER PRIMARY KEY AUTOINCREMENT,collection TEXT NOT NULL,id TEXT NOT NULL,operation TEXT NOT NULL,version INTEGER NOT NULL,actor_json TEXT NOT NULL,occurred_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_artisys_audit_collection ON __artisys_audit(collection,sequence);',
+  );
+  const audit = (c, id, op, v, at) =>
+    db
+      .prepare(
+        'INSERT INTO __artisys_audit(collection,id,operation,version,actor_json,occurred_at) VALUES(?,?,?,?,?,?)',
+      )
+      .run(c, id, op, v, author(), at);
   db.exec(
     'CREATE INDEX IF NOT EXISTS idx_artisys_records_active ON __artisys_records(collection,id) WHERE deleted_at IS NULL; CREATE INDEX IF NOT EXISTS idx_artisys_history_record ON __artisys_record_history(collection,id,sequence);',
   );
@@ -93,8 +106,8 @@ export async function openProductPersistence({ dbPath, productId, migrations = [
         else db.prepare('INSERT INTO __artisys_records VALUES(?,?,?,?,?,?,NULL)').run(c, id, j, nv, at, at);
         db.prepare(
           'INSERT INTO __artisys_record_history(collection,id,operation,version,payload_json,occurred_at,actor_json) VALUES(?,?,?,?,?,?,?)',
-        ).run(c, id, cur ? 'update' : 'create', nv, j, at,author());
-        audit(c,id,cur?'update':'create',nv,at);
+        ).run(c, id, cur ? 'update' : 'create', nv, j, at, author());
+        audit(c, id, cur ? 'update' : 'create', nv, at);
         return row(db.prepare('SELECT * FROM __artisys_records WHERE collection=? AND id=?').get(c, id));
       });
     },
@@ -156,8 +169,8 @@ export async function openProductPersistence({ dbPath, productId, migrations = [
         );
         db.prepare(
           "INSERT INTO __artisys_record_history(collection,id,operation,version,payload_json,occurred_at,actor_json) VALUES(?,?,'delete',?,?,?,?)",
-        ).run(c, id, nv, JSON.stringify(r.payload), at,author());
-        audit(c,id,'delete',nv,at);
+        ).run(c, id, nv, JSON.stringify(r.payload), at, author());
+        audit(c, id, 'delete', nv, at);
         return row(db.prepare('SELECT * FROM __artisys_records WHERE collection=? AND id=?').get(c, id));
       });
     },
@@ -168,7 +181,7 @@ export async function openProductPersistence({ dbPath, productId, migrations = [
         if (expectedVersion !== undefined && expectedVersion !== r.version) throw Error('Version conflict.');
         db.prepare('DELETE FROM __artisys_record_history WHERE collection=? AND id=?').run(c, id);
         db.prepare('DELETE FROM __artisys_records WHERE collection=? AND id=?').run(c, id);
-        audit(c,id,'purge',Number(r.version),now());
+        audit(c, id, 'purge', Number(r.version), now());
         return { purged: true, id };
       });
     },
@@ -182,10 +195,33 @@ export async function openProductPersistence({ dbPath, productId, migrations = [
           version: Number(r.version),
           payload: JSON.parse(r.payload_json),
           occurredAt: r.occurred_at,
-          actor:r.actor_json?JSON.parse(r.actor_json):null,
+          actor: r.actor_json ? JSON.parse(r.actor_json) : null,
         }));
     },
-    async auditRecords({offset=0,limit=50,collection}={}){limit=Math.max(1,Math.min(100,Math.trunc(Number(limit))||50));offset=Math.max(0,Math.trunc(Number(offset))||0);const where=collection?' WHERE collection=?':'',args=collection?[String(collection)]:[];const total=Number(db.prepare('SELECT COUNT(*) AS n FROM __artisys_audit'+where).get(...args).n);return {total,offset,limit,rows:db.prepare('SELECT * FROM __artisys_audit'+where+' ORDER BY sequence DESC LIMIT ? OFFSET ?').all(...args,limit,offset).map(r=>({sequence:Number(r.sequence),collection:r.collection,id:r.id,operation:r.operation,version:Number(r.version),at:r.occurred_at,actor:JSON.parse(r.actor_json)}))}},
+    async auditRecords({ offset = 0, limit = 50, collection } = {}) {
+      limit = Math.max(1, Math.min(100, Math.trunc(Number(limit)) || 50));
+      offset = Math.max(0, Math.trunc(Number(offset)) || 0);
+      const where = collection ? ' WHERE collection=?' : '',
+        args = collection ? [String(collection)] : [];
+      const total = Number(db.prepare('SELECT COUNT(*) AS n FROM __artisys_audit' + where).get(...args).n);
+      return {
+        total,
+        offset,
+        limit,
+        rows: db
+          .prepare('SELECT * FROM __artisys_audit' + where + ' ORDER BY sequence DESC LIMIT ? OFFSET ?')
+          .all(...args, limit, offset)
+          .map((r) => ({
+            sequence: Number(r.sequence),
+            collection: r.collection,
+            id: r.id,
+            operation: r.operation,
+            version: Number(r.version),
+            at: r.occurred_at,
+            actor: JSON.parse(r.actor_json),
+          })),
+      };
+    },
     async schemaState() {
       return {
         productId,
