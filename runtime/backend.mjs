@@ -1,5 +1,5 @@
 import { isFinancialReport } from '../src/reporting-policy.js';
-export function createRpcBackend({ presentation }) {
+export function createRpcBackend({ presentation, runAs = (_actor, fn) => fn() }) {
   const s = presentation.services.security,
     perm = (id, m, a = null) => s.permissionFor?.({ screenId: id, mode: m, action: a }) ?? null,
     session = (auth, p = null) => (p ? s.authorize({ ...auth, permission: p }) : s.authenticateSession(auth));
@@ -60,7 +60,9 @@ export function createRpcBackend({ presentation }) {
       if (screenId === 'fleet-import' && input.kind === 'expenses')
         await session(auth, action === 'preview' ? 'finance:read' : 'finance:write');
       if (screenId === 'reports' && isFinancialReport(input.type)) await session(auth, 'finance:read');
-      return presentation.action(screenId, action, input, { ...context, actor, origin });
+      return runAs({ id: actor.id, username: actor.username, roles: [...actor.roles], origin }, () =>
+        presentation.action(screenId, action, input, { ...context, actor, origin }),
+      );
     },
   });
 }

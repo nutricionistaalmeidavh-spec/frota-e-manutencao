@@ -11,7 +11,7 @@ const ps = process.env.SystemRoot
   ? join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
   : 'powershell.exe';
 const literal = (s) => "'" + String(s).replaceAll("'", "''") + "'";
-export function createDesktopTracking({ dataDir, resourceDir }) {
+export function createDesktopTracking({ dataDir, resourceDir, storage = safeStorage, manageRelay = true }) {
   async function importProvisioned() {
     const command =
       "$s=ConvertTo-SecureString ([IO.File]::ReadAllText((Join-Path $env:LOCALAPPDATA 'ArtiSys-GPS.dpapi'))); (New-Object Net.NetworkCredential('', $s)).Password";
@@ -23,18 +23,24 @@ export function createDesktopTracking({ dataDir, resourceDir }) {
   }
   const file = join(dataDir, 'tracking-config.json'),
     script = join(resourceDir, 'tracking-service.ps1');
-  const relay = createPrivateGps(dataDir);
-  void relay.restore();
+  const relay = manageRelay
+    ? createPrivateGps(dataDir)
+    : {
+        status: () => ({ config: null, message: 'Gerenciado pelo serviço', connections: 0 }),
+        change: async () => {},
+        stop: () => {},
+      };
+  if (manageRelay) void relay.restore();
   let cachedStatus = null,
     statusAt = 0;
   async function getConfig() {
     try {
       const saved = JSON.parse(await readFile(file, 'utf8'));
-      if (!safeStorage.isEncryptionAvailable()) return {};
+      if (!storage.isEncryptionAvailable()) return {};
       return {
         apiUrl: 'http://127.0.0.1:8082/api',
         publicUrl: saved.publicUrl,
-        token: safeStorage.decryptString(Buffer.from(saved.token, 'base64')),
+        token: storage.decryptString(Buffer.from(saved.token, 'base64')),
       };
     } catch {
       return {};
@@ -42,7 +48,7 @@ export function createDesktopTracking({ dataDir, resourceDir }) {
   }
   async function configure(input) {
     const config = validateTrackingConfig({ ...input, token: input.token || (await getConfig()).token });
-    if (!safeStorage.isEncryptionAvailable())
+    if (!storage.isEncryptionAvailable())
       throw Error('O Windows não disponibilizou armazenamento seguro de credenciais.');
     const candidate = createTraccarClient({ getConfig: async () => config });
     await candidate.checkAccess();
@@ -51,10 +57,7 @@ export function createDesktopTracking({ dataDir, resourceDir }) {
     const tmp = file + '.new';
     await writeFile(
       tmp,
-      JSON.stringify({
-        publicUrl: config.publicUrl,
-        token: safeStorage.encryptString(config.token).toString('base64'),
-      }),
+      JSON.stringify({ publicUrl: config.publicUrl, token: storage.encryptString(config.token).toString('base64') }),
       { mode: 0o600 },
     );
     await rename(tmp, file);

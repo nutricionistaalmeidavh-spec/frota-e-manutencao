@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { shouldEnableUpdater, UPDATE_CHECK_INTERVAL_MS } from './update-policy.mjs';
 
-export async function registerUpdater({ app, ipcMain, getWindow, prepareInstall }) {
+export async function registerUpdater({ app, ipcMain, getWindow, prepareInstall, managed = false }) {
   let state = {
     phase: 'disabled',
     version: app.getVersion(),
@@ -75,6 +75,13 @@ export async function registerUpdater({ app, ipcMain, getWindow, prepareInstall 
       throw new Error('Instalação cancelada. Confira assinatura e backup.');
     }
   });
+  if (managed) {
+    emit({
+      phase: 'disabled',
+      message: 'Servidor permanente em uso. Atualize servidor e desktop juntos durante a manutenção.',
+    });
+    return;
+  }
   const manifest = join(process.resourcesPath, 'app-update.yml');
   if (!shouldEnableUpdater({ isPackaged: app.isPackaged, manifestPresent: existsSync(manifest) })) return;
   try {

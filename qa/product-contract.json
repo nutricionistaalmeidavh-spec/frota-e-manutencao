@@ -61,7 +61,8 @@
       "reactivate"
     ],
     "readings": [
-      "save"
+      "save",
+      "correct"
     ],
     "preventive-plans": [
       "create",

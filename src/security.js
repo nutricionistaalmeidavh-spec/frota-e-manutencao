@@ -22,6 +22,7 @@ export const PRESENTATION_ACCESS = Object.freeze({
   defaultRead: 'fleet:read',
   defaultWrite: 'fleet:write',
   screens: Object.freeze({
+    readings: { actions: { correct: 'settings:admin' } },
     fuelings: { actions: { correct: 'settings:admin' } },
     field: {
       read: 'fleet:read',

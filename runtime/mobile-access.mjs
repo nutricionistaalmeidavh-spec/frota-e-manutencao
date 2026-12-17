@@ -50,7 +50,7 @@ async function readJson(req) {
 function activeIp(host) {
   return host === '127.0.0.1' ? '127.0.0.1' : (ips()[0] ?? null);
 }
-async function tlsMaterial(dir, addresses, storage) {
+async function tlsMaterial(dir, addresses, storage, dnsName) {
   await mkdir(dir, { recursive: true });
   const path = join(dir, 'mobile-tls.json');
   if (storage && !storage.isEncryptionAvailable()) throw Error('Proteção de chave indisponível neste computador.');
@@ -61,7 +61,7 @@ async function tlsMaterial(dir, addresses, storage) {
     if (
       Date.parse(valid) > Date.now() + 7 * 86400000 &&
       !new X509Certificate(item.cert).ca &&
-      addresses.every((ip) => item.addresses.includes(ip)) &&
+      (dnsName ? item.dnsName === dnsName : !item.dnsName && addresses.every((ip) => item.addresses.includes(ip))) &&
       item.privateKey &&
       item.cert
     )
@@ -75,22 +75,42 @@ async function tlsMaterial(dir, addresses, storage) {
       { name: 'basicConstraints', cA: false },
       { name: 'keyUsage', digitalSignature: true, keyEncipherment: true },
       { name: 'extKeyUsage', serverAuth: true },
-      { name: 'subjectAltName', altNames: addresses.map((ip) => ({ type: 7, ip })) },
+      {
+        name: 'subjectAltName',
+        altNames: dnsName ? [{ type: 2, value: dnsName }] : addresses.map((ip) => ({ type: 7, ip })),
+      },
     ],
   });
-  const item = { privateKey: result.private, cert: result.cert, addresses };
+  const item = { privateKey: result.private, cert: result.cert, addresses, dnsName };
   await writeFile(
     path,
     JSON.stringify(
       storage
-        ? { cert: item.cert, addresses, protectedKey: storage.encryptString(item.privateKey).toString('base64') }
+        ? {
+            cert: item.cert,
+            addresses,
+            dnsName,
+            protectedKey: storage.encryptString(item.privateKey).toString('base64'),
+          }
         : item,
     ),
     { mode: 0o600 },
   );
   return item;
 }
-export function createMobileAccess({ dataDir, distDir, backend, storage }) {
+export function createMobileAccess({
+  dataDir,
+  distDir,
+  backend,
+  storage,
+  localName = process.env.FROTA_LOCAL_HOSTNAME,
+}) {
+  if (
+    localName &&
+    !/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/i.test(localName)
+  )
+    throw Error('Nome DNS local inválido.');
+  localName = localName?.toLowerCase();
   if (!dataDir || !distDir || !backend) throw Error('Dados, interface e backend obrigatorios.');
   let server = null,
     info = null,
@@ -138,7 +158,9 @@ export function createMobileAccess({ dataDir, distDir, backend, storage }) {
       const address = activeIp(host);
       if (!address) throw Error('Conecte o computador a uma rede local antes de habilitar o celular.');
       const addresses = host === '127.0.0.1' ? ['127.0.0.1'] : [...new Set([...ips(), '127.0.0.1'])];
-      const tls = await tlsMaterial(dataDir, addresses, storage);
+      const dnsName = host === '0.0.0.0' ? localName : undefined;
+      const tls = await tlsMaterial(dataDir, addresses, storage, dnsName);
+      const origins = dnsName ? [dnsName] : addresses;
       const root = resolve(distDir);
       const listener = createServer({ key: tls.privateKey, cert: tls.cert }, async (req, res) => {
         res.setHeader('x-content-type-options', 'nosniff');
@@ -160,7 +182,7 @@ export function createMobileAccess({ dataDir, distDir, backend, storage }) {
               const token = req.headers.authorization?.replace(/^Bearer /i, '');
               const expires = token && tokens.get(sha(token));
               if (!expires || expires < Date.now()) return replyError(res, 401, 'Pareie novamente o celular.');
-              if (!allowedOrigin(req, listener.address().port, addresses))
+              if (!allowedOrigin(req, listener.address().port, origins))
                 return replyError(res, 403, 'Origem nao autorizada.');
               const { method, params } = await readJson(req);
               if (
@@ -173,7 +195,7 @@ export function createMobileAccess({ dataDir, distDir, backend, storage }) {
               const result = await backend[method](params, 'mobile:' + req.socket.remoteAddress);
               return json(res, 200, { result });
             }
-            if (!allowedOrigin(req, listener.address().port, addresses))
+            if (!allowedOrigin(req, listener.address().port, origins))
               return replyError(res, 403, 'Origem nao autorizada.');
             const ip = req.socket.remoteAddress ?? 'unknown',
               now = Date.now();
@@ -244,7 +266,7 @@ export function createMobileAccess({ dataDir, distDir, backend, storage }) {
       }
       server = listener;
       info = {
-        url: 'https://' + address + ':' + server.address().port,
+        url: 'https://' + (dnsName ?? address) + ':' + server.address().port,
         addresses,
         port: server.address().port,
         certificateFingerprint: fingerprint(tls.cert),

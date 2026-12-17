@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { credentials, installationId } from './credentials.mjs';
 import { claimDirectory } from './coordination.mjs';
 import { openJournal } from './journal.mjs';
@@ -46,12 +47,13 @@ function validate(path, migrations) {
 export async function createStandaloneHost({ dataDir, backupDir = join(dataDir, 'backups'), trackingApi } = {}) {
   await mkdir(dataDir, { recursive: true });
   await mkdir(backupDir, { recursive: true });
+  const authors = new AsyncLocalStorage();
   const dbPath = join(dataDir, DB),
     m = await loadSqlMigrations([
       { namespace: 'frota', dir: fdir },
       { namespace: 'manutencao', dir: mdir },
     ]),
-    open = () => openProductPersistence({ dbPath, productId: PID, migrations: m });
+    open = () => openProductPersistence({ dbPath, productId: PID, migrations: m, getActor: () => authors.getStore() });
   const release = claimDirectory(dataDir);
   try {
     let cur = await open(),
@@ -63,7 +65,7 @@ export async function createStandaloneHost({ dataDir, backupDir = join(dataDir, 
     };
     const journal = openJournal(dataDir);
     journal.import(await cur.listRecords('tracking.starter-log'));
-    const p = { productId: PID };
+    const p = { productId: PID, withActor: (actor, fn) => authors.run(actor, fn) };
     for (const n of [
       'putRecord',
       'getRecord',
@@ -73,6 +75,7 @@ export async function createStandaloneHost({ dataDir, backupDir = join(dataDir, 
       'softDeleteRecord',
       'purgeRecord',
       'recordHistory',
+      'auditRecords',
       'schemaState',
       'select',
       'aggregate',
@@ -168,7 +171,7 @@ export async function createStandaloneHost({ dataDir, backupDir = join(dataDir, 
       persistence: p,
       recovery: r,
       presentation,
-      backend: createRpcBackend({ presentation }),
+      backend: createRpcBackend({ presentation, runAs: (actor, fn) => authors.run(actor, fn) }),
       close: () =>
         serial(async () => {
           const old = cur;

@@ -61,6 +61,7 @@ export function Accounts({ backend, auth, data, reload }) {
       <p role="status" onClick={() => setMessage('')}>
         {message}
       </p>
+      <WriteAudit backend={backend} auth={auth} initial={data?.auditWrites} />
       <details>
         <summary>Últimas ações</summary>
         {data?.audit?.map((a, i) => (
@@ -116,5 +117,49 @@ export function SignedDocuments({ data, auth, backend, reload }) {
       </form>
       <p role="status">{notice}</p>
     </section>
+  );
+}
+
+function WriteAudit({ backend, auth, initial }) {
+  const [page, setPage] = useState(null),
+    [error, setError] = useState('');
+  const d = page ?? initial;
+  if (!d) return null;
+  async function load(offset) {
+    try {
+      const r = await backend.load({ screenId: 'settings', auth, context: { audit: { offset, limit: d.limit } } });
+      setPage(r.auditWrites);
+      setError('');
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+  return (
+    <details>
+      <summary>Auditoria de gravações ({d.total})</summary>
+      {d.rows.map((r) => (
+        <p key={r.sequence}>
+          {new Date(r.at).toLocaleString('pt-BR')} · {r.actor.username} ({r.actor.roles?.join(', ') || 'sistema'}) ·{' '}
+          {r.actor.origin} · {r.operation} {r.collection} / {r.id} · v{r.version}
+        </p>
+      ))}
+      <button
+        className="secondary"
+        type="button"
+        disabled={!d.offset}
+        onClick={() => load(Math.max(0, d.offset - d.limit))}
+      >
+        Anterior
+      </button>{' '}
+      <button
+        className="secondary"
+        type="button"
+        disabled={d.offset + d.limit >= d.total}
+        onClick={() => load(d.offset + d.limit)}
+      >
+        Próxima
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </details>
   );
 }

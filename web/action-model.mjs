@@ -270,8 +270,8 @@ export function getActionFields(
     ];
   if (screen === 'readings' && action === 'save')
     return [
-      num('odometer', 'Quilometragem atual (km)', { required: true }),
-      num('hourmeter', 'Horímetro atual (h)', { required: true }),
+      num('odometer', 'Quilometragem atual (km)', { help: 'Preencha somente se fez a leitura.' }),
+      num('hourmeter', 'Horímetro atual (h)', { help: 'Preencha somente se fez a leitura.' }),
     ];
   if (screen === 'preventive-plans' && ['create', 'save'].includes(action))
     return [
