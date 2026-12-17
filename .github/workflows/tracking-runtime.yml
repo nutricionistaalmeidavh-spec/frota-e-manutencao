@@ -72,12 +72,17 @@ jobs:
           if(!$dump -or $dump.Length -lt 100){throw 'Backup missing'}
       - name: Check opt-in hardware ports and return to phone mode
         shell: powershell
-        timeout-minutes: 3
+        timeout-minutes: 6
         run: |
           & vendor/tracking/tracking-service.ps1 -Action hardware
           foreach ($port in @(5023,5027)) {
             $sockets=Get-NetTCPConnection -State Listen -LocalPort $port
             if(!$sockets -or ($sockets | Where-Object {$_.LocalAddress -ne '127.0.0.1'})){throw "Unexpected GPS bind on $port"}
+          }
+          $file = Get-ChildItem "$env:ProgramData\ArtiSys Tracking\backups\*.dump" | Select-Object -First 1
+          & vendor/tracking/tracking-service.ps1 -Action restore -RestoreFile $file.Name -ConfirmRestore
+          foreach ($port in @(5023,5027)) {
+            if (!(Get-NetTCPConnection -State Listen -LocalPort $port -LocalAddress 127.0.0.1)) {throw "Missing port after restore: $port"}
           }
           & vendor/tracking/tracking-service.ps1 -Action phones
           if(Get-NetTCPConnection -State Listen -LocalPort 5023,5027 -ErrorAction SilentlyContinue){throw 'Unexpected hardware listener'}

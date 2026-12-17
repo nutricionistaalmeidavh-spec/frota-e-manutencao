@@ -1,0 +1,11 @@
+ArtiSys Frota + Manutenção
+
+A instalação e o uso seguem a autorização de uso concedida pela ArtiSys ao cliente.
+O núcleo opera localmente, sem assinatura obrigatória. Serviços externos são opcionais.
+A instalação não transfere a titularidade do software nem concede, por si só, direitos de redistribuição.
+
+Componentes de terceiros conservam suas licenças próprias. Consulte os avisos distribuídos com o produto e o módulo GPS.
+
+O rastreamento depende de conectividade e da disponibilidade dos equipamentos.
+O horário da última posição deve ser conferido antes de qualquer decisão operacional.
+Esta versão não habilita comandos remotos de partida. A baixa presencial registra um procedimento já realizado por técnico.

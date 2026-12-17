@@ -32,6 +32,11 @@ jobs:
         run: npm run qa:web
       - name: Validar empacotamento Windows
         run: npm run build:win
+      - name: Conferir limite de tamanho do instalador base
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem release/ArtiSys-Frota-Setup-*.exe | Select-Object -First 1
+          if (!$exe -or $exe.Length -gt 150MB) {throw 'Instalador base ausente ou acima de 150 MB'}
       - name: Guardar evidencias de QA
         if: always()
         uses: actions/upload-artifact@v4

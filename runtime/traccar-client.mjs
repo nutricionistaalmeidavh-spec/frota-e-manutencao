@@ -27,7 +27,9 @@ export function createTraccarClient({getConfig,fetchImpl=fetch,configure,service
  const tickets=new WeakMap()
  return Object.freeze({
   async checkAccess(){
-   const user=await request('/session')
+   // Traccar 6.18.1 resolves the session from its cookie or token parameter.
+   // Use only the pinned loopback endpoint, never a public URL.
+   const user=await request('/session',{params:{token:validateTrackingConfig(await getConfig()).token}})
    if(!user||user.administrator!==false||user.limitCommands!==true)throw Error('Use uma conta GPS sem administração e com comandos limitados.')
   },
   async prepareStarter({deviceId,identity,mode}){

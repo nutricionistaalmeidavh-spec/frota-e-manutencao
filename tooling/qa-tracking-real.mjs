@@ -24,9 +24,10 @@ const tokenResult=await fetch(base+'/session/token',{method:'POST',headers:{Cook
 assert.ok(tokenResult.ok,'Traccar token HTTP '+tokenResult.status);
 return tokenResult.text()
 }
-const token=await getToken();
+const token=await getToken(),password=randomUUID();
 const api=createTraccarClient({getConfig:async()=>({token,apiUrl:base,publicUrl:'https://gps.example.invalid'})});
 assert.equal((await api.status()).online,true);
+if(smoke&&process.env.GPS_TEST_TOKEN)await api.checkAccess()
 const dir=await mkdtemp(join(tmpdir(),'tracking-real-'));const h=await createStandaloneHost({dataDir:dir,trackingApi:api});
 try{
  await h.backend.bootstrap({username:'qa',password});

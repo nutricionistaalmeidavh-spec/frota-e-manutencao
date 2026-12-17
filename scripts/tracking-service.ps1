@@ -1,4 +1,4 @@
-param([ValidateSet('install','start','stop','tunnel','tunnel-stop','backup','restore','retention','hardware','phones')][string]$Action='install',[int]$RetentionDays=0,[switch]$ConfirmRetention)
+param([ValidateSet('install','start','stop','tunnel','tunnel-stop','backup','restore','retention','hardware','phones')][string]$Action='install',[int]$RetentionDays=0,[switch]$ConfirmRetention,[string]$RestoreFile='',[switch]$ConfirmRestore)
 function Sha256([string]$Path) { $h=[Security.Cryptography.SHA256]::Create();$s=[IO.File]::OpenRead([IO.Path]::GetFullPath($Path));try{return ([BitConverter]::ToString($h.ComputeHash($s))).Replace('-','').ToLowerInvariant()}finally{$s.Dispose();$h.Dispose()} }
 $ErrorActionPreference='Stop'
 $principal=[Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
@@ -258,11 +258,11 @@ elseif($Action -eq 'backup'){
  Write-Host "Backup de telemetria: $path"
 }
 elseif($Action -eq 'restore'){
- $file=Read-Host 'Nome do arquivo .dump no diretorio de backups (sem caminho)'
+ $file=if($RestoreFile){$RestoreFile}else{Read-Host 'Nome do arquivo .dump no diretorio de backups (sem caminho)'}
  if($file -notmatch '^tracking-[0-9]{8}-[0-9]{6}\.dump$'){throw 'Nome invalido.'}
  $path=Join-Path (Join-Path $data 'backups') $file
  if(!(Test-Path $path)){throw 'Backup nao encontrado.'}
- if((Read-Host 'Digite RESTAURAR para substituir a telemetria atual') -ne 'RESTAURAR'){throw 'Cancelado'}
+ if(!$ConfirmRestore -and (Read-Host 'Digite RESTAURAR para substituir a telemetria atual') -ne 'RESTAURAR'){throw 'Cancelado'}
  if((Test-Path "$path.sha256") -and (Sha256 $path) -ne (Get-Content "$path.sha256")){throw 'Hash de telemetria invalido'}
  $hardware=[bool](Get-NetTCPConnection -State Listen -LocalPort 5023 -ErrorAction SilentlyContinue)
  $mode=Join-Path $data 'protocol-mode.txt'

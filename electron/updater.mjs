@@ -1,10 +1,12 @@
+import {checkSignature} from './signature.mjs'
+import {readFile} from 'node:fs/promises'
 import {existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {shouldEnableUpdater,UPDATE_CHECK_INTERVAL_MS} from './update-policy.mjs';
 
 export async function registerUpdater({app,ipcMain,getWindow,prepareInstall}) {
   let state = {phase:'disabled',version:app.getVersion(),message:'Atualizacoes remotas ainda nao configuradas neste instalador.'};
-  let updater = null;
+  let updater = null, downloaded=null;
   let checking = null;
   let downloading = null;
   const emit = (patch) => {
@@ -44,12 +46,13 @@ export async function registerUpdater({app,ipcMain,getWindow,prepareInstall}) {
     if (!updater || state.phase !== 'downloaded') throw new Error('Nenhuma atualizacao pronta para instalar.');
     emit({phase:'installing',message:'Criando backup local antes de atualizar...'});
     try {
+      await checkSignature(updater.installerPath,downloaded,await readFile(new URL('./update-public.pem',import.meta.url)))
       await prepareInstall();
       updater.quitAndInstall(false,true);
       return state;
     } catch {
-      emit({phase:'error',message:'Falha ao criar backup ou encerrar o banco. Instalacao cancelada.'});
-      throw new Error('Instalacao cancelada: backup nao concluido.');
+      emit({phase:'error',message:'Falha ao verificar assinatura ou criar backup. Instalação cancelada.'});
+      throw new Error('Instalação cancelada. Confira assinatura e backup.');
     }
   });
   const manifest = join(process.resourcesPath,'app-update.yml');
@@ -62,13 +65,23 @@ export async function registerUpdater({app,ipcMain,getWindow,prepareInstall}) {
     return;
   }
   updater.autoDownload = false;
+  updater.disableWebInstaller=true;
   updater.autoInstallOnAppQuit = false;
   updater.allowPrerelease = false;
   updater.on('checking-for-update',() => emit({phase:'checking',message:'Verificando nova versao...'}));
   updater.on('update-not-available',() => emit({phase:'current',availableVersion:null,message:'Versao atualizada.'}));
   updater.on('update-available',info => emit({phase:'available',availableVersion:info.version,message:'Nova versao disponivel. Deseja baixar agora?'}));
   updater.on('download-progress',p => emit({phase:'downloading',percent:Math.min(100,Math.max(0,Math.round(p.percent || 0))),message:'Baixando atualizacao...'}));
-  updater.on('update-downloaded',info => emit({phase:'downloaded',availableVersion:info.version,percent:100,message:'Atualizacao pronta. Ao instalar, um backup local sera criado.'}));
+  updater.on('update-downloaded',async info=>{
+    try{
+      await checkSignature(updater.installerPath,info,await readFile(new URL('./update-public.pem',import.meta.url)))
+      downloaded=info
+      emit({phase:'downloaded',availableVersion:info.version,percent:100,message:'Assinatura verificada. Um backup será criado antes da instalação.'})
+    }catch{
+      downloaded=null
+      emit({phase:'error',message:'Assinatura ausente ou inválida. Atualização bloqueada.'})
+    }
+  });
   updater.on('error',() => emit({phase:'error',message:'Nao foi possivel atualizar agora. Seus dados e sua versao atual permanecem intactos.'}));
   emit({phase:'current',message:'Canal de atualizacoes GitHub Releases habilitado.'});
   setTimeout(()=>{void check();},8000).unref?.();

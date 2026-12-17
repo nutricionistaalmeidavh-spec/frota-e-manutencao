@@ -26,11 +26,12 @@
     "phase7": "node tooling/phase7-cutover.mjs",
     "phase8:certify": "node tooling/certify-release.mjs",
     "cutover:verify": "npm run phase5 && npm run compat:legacy && npm run build:win",
-    "build:win": "npm run prepare:tracking && npm run build:web && electron-builder --win nsis --x64 --publish never",
+    "build:win": "npm run build:web && electron-builder --win nsis --x64 --publish never",
     "release:win": "npm run phase5 && npm run phase6",
     "release:certify": "npm run phase7 && npm run phase8:certify",
     "ci:release": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/artisys-release.ps1",
-    "prepare:tracking": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-tracking.ps1"
+    "prepare:tracking": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-tracking.ps1",
+    "package:gps": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-gps.ps1"
   },
   "dependencies": {
     "@mapbox/vector-tile": "^2.0.5",
@@ -79,15 +80,13 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
+      "createStartMenuShortcut": true,
+      "license": "docs/USO.txt"
     },
     "extraResources": [
       {
-        "from": "vendor/tracking",
-        "to": "tracking",
-        "filter": [
-          "**/*"
-        ]
+        "from": "scripts/tracking-service.ps1",
+        "to": "tracking/tracking-service.ps1"
       }
     ]
   },
