@@ -16,13 +16,14 @@ test('obrigações e locações renderizam e o IPVA aparece no financeiro', asyn
   await expect(page.getByText('Nenhum contrato registrado.')).toBeVisible();
   await page.getByRole('button', { name: 'Multas, IPVA e seguros' }).click();
   await page.getByText('Nova obrigação', { exact: true }).click();
-  await page.getByLabel('Veículo', { exact: true }).selectOption('V-OBR');
-  await page.getByLabel('Tipo', { exact: true }).selectOption('ipva');
+  await page.getByRole('combobox', { name: 'Veículo', exact: true }).selectOption('V-OBR');
+  await page.getByRole('combobox', { name: 'Tipo', exact: true }).selectOption('ipva');
   await page.getByLabel('Referência / número').fill('IPVA-2027');
   await page.getByLabel('Descrição').fill('IPVA teste');
   await page.getByLabel('Valor (R$)').fill('100');
-  await page.getByLabel('Competência').fill('2026-12-17');
-  await page.getByLabel('Vencimento').fill('2027-01-01');
+  const today = new Date().toISOString().slice(0, 10);
+  await page.getByLabel('Competência').fill(today);
+  await page.getByLabel('Vencimento').fill(today);
   await page.getByRole('button', { name: 'Registrar obrigação' }).click();
   await expect(page.locator('tbody')).toContainText('IPVA-2027');
   await page.getByTestId('nav-payables').click();
