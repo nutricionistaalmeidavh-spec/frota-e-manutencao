@@ -53,7 +53,7 @@ test('busca de alertas respeita faixa, veículo, severidade e paginação', asyn
 });
 
 import { backupSettings } from '../runtime/backup-settings.mjs';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, realpath } from 'node:fs/promises';
 test('destino externo é persistido e não aceita caminhos relativos nem subpastas do banco', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'frota-backup-config-'));
   try {
@@ -61,11 +61,13 @@ test('destino externo é persistido e não aceita caminhos relativos nem subpast
       external = join(dir, 'external');
     await mkdir(data);
     await mkdir(external);
+    await mkdir(join(data, '..internal'));
     const config = backupSettings(data, {});
     await assert.rejects(config.configure('relative'), /absoluta/);
     await assert.rejects(config.configure(data), /fora/);
+    await assert.rejects(config.configure(join(data, '..internal')), /fora/);
     await config.configure(external);
-    assert.equal(await backupSettings(data, {}).destination(), external);
+    assert.equal(await backupSettings(data, {}).destination(), await realpath(external));
     await config.configure(null);
     assert.equal(await config.destination(), null);
   } finally {

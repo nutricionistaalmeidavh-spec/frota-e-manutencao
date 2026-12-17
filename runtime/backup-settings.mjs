@@ -1,4 +1,4 @@
-import { join, resolve, relative, isAbsolute } from 'node:path';
+import { join, resolve, relative, isAbsolute, sep } from 'node:path';
 import { readFile, writeFile, realpath, stat, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 
@@ -18,7 +18,7 @@ export function backupSettings(dataDir, env = process.env) {
       if (!(await stat(external)).isDirectory()) throw Error('Escolha uma pasta existente.');
       const root = await realpath(dataDir);
       const rel = relative(root, external);
-      if (!rel || (!rel.startsWith('..') && !isAbsolute(rel)))
+      if (!(rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)))
         throw Error('A pasta externa precisa ficar fora dos dados do Frota.');
       const probe = join(external, '.frota-write-test-' + randomUUID());
       try {
