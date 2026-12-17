@@ -42,11 +42,11 @@ export function AlertHistory({ search, plates, acknowledge }) {
         }}
       >
         <label>
-          De
+          Alertas de
           <input type="date" required value={filters.from} onChange={(e) => change('from', e.target.value)} />
         </label>
         <label>
-          Até
+          Alertas até
           <input type="date" required value={filters.to} onChange={(e) => change('to', e.target.value)} />
         </label>
         <label>
@@ -75,7 +75,7 @@ export function AlertHistory({ search, plates, acknowledge }) {
           Buscar
           <input value={filters.text} maxLength={120} onChange={(e) => change('text', e.target.value)} />
         </label>
-        <button disabled={busy}>Consultar</button>
+        <button disabled={busy}>Consultar alertas</button>
       </form>
       {error && <p role="alert">{error}</p>}
       {result && (
