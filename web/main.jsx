@@ -1,3 +1,4 @@
+import { Activation } from './activation.jsx';
 import { Accounts, SignedDocuments } from './accounts.jsx';
 import { CompanySettings } from './company-settings.jsx';
 import './p6.css';
@@ -853,7 +854,9 @@ if (globalThis.__ARTISYS_REMOTE__ && 'serviceWorker' in navigator)
   navigator.serviceWorker.register('/sw.js').catch(() => {});
 createRoot(document.getElementById('root')).render(
   <>
-    <App />
+    <Activation>
+      <App />
+    </Activation>
     <UpdaterPanel />
   </>,
 );

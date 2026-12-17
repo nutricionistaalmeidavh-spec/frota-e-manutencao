@@ -90,12 +90,11 @@ jobs:
         shell: pwsh
       - name: Preparar atualizador GitHub do proprio repositorio
         env:
-          FROTA_LICENSE_PUBLIC_KEY: ${{ vars.FROTA_LICENSE_PUBLIC_KEY }}
           FROTA_INSPECTION_PUBLIC_KEY: ${{ vars.FROTA_INSPECTION_PUBLIC_KEY }}
           FROTA_PUBLIC_KEY: ${{ vars.FROTA_PUBLIC_KEY }}
         run: node tooling/prepare-update-build.mjs
-      - name: Compilar instalador Windows NSIS
-        run: npm run build:win
+      - name: Compilar instalador comercial Windows NSIS
+        run: npm run build:win:commercial
       - name: Empacotar GPS opcional
         run: npm run package:gps
       - name: Assinar instalador antes da publicação

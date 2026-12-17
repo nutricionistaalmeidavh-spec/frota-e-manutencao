@@ -17,7 +17,7 @@ if (process.env.FROTA_PUBLIC_KEY) {
     key.export({ type: 'spki', format: 'pem' }),
   );
 }
-for (const kind of ['license', 'inspection']) {
+for (const kind of ['inspection']) {
   const pem = process.env['FROTA_' + kind.toUpperCase() + '_PUBLIC_KEY'];
   if (!pem) continue;
   const { createPublicKey } = await import('node:crypto');

@@ -1,3 +1,5 @@
+import { commercialLicense, licensedBackend } from '../runtime/commercial-license.mjs';
+import { readFile } from 'node:fs/promises';
 import { supervise } from '../runtime/supervisor.mjs';
 import { app, BrowserWindow, ipcMain, Tray, Menu, Notification, safeStorage } from 'electron';
 import { join, dirname } from 'node:path';
@@ -31,6 +33,25 @@ else
     });
     const backupDir = join(dataDir, 'backups');
     host = await createStandaloneHost({ dataDir, backupDir, trackingApi: tracking.api });
+    const pkg = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'));
+    const license = commercialLicense({
+      root: dataDir,
+      required: pkg.frotaEdition === 'commercial',
+      storage: safeStorage,
+    });
+    const backend = licensedBackend(host.backend, license);
+    if (license.required) {
+      for (const method of ['status', 'activate'])
+        ipcMain.handle('artisys:license:' + method, (event, input) => {
+          if (
+            event.sender !== window?.webContents ||
+            event.senderFrame !== event.sender.mainFrame ||
+            !event.senderFrame.url.startsWith('file:')
+          )
+            throw Error('Ative no computador principal.');
+          return license[method](input);
+        });
+    }
     let lastNotice = 0;
     stopSupervisor = supervise(
       host,
@@ -47,11 +68,11 @@ else
       storage: safeStorage,
       dataDir: join(app.getPath('userData'), 'data'),
       distDir: join(here, '../dist'),
-      backend: host.backend,
+      backend,
     });
     const requireDesktopSession = async (auth) => {
       if (!auth?.sessionId || !auth?.token) throw Error('Entre no Windows para liberar o celular.');
-      const session = await host.backend.validate(auth);
+      const session = await backend.validate(auth);
       if (!session?.user?.roles?.includes('admin'))
         throw Error('Somente administradores podem ativar acesso pelo celular.');
     };
@@ -76,7 +97,7 @@ else
         return mobileController[name]();
       });
     for (const n of ['describe', 'authState', 'bootstrap', 'recover', 'login', 'validate', 'logout', 'load', 'action'])
-      ipcMain.handle(`artisys:${n}`, (_e, p) => host.backend[n](p));
+      ipcMain.handle(`artisys:${n}`, (_e, p) => backend[n](p));
     window = new BrowserWindow({
       width: 1440,
       height: 900,
@@ -84,6 +105,7 @@ else
       minHeight: 680,
       show: false,
       webPreferences: {
+        additionalArguments: license.required ? ['--frota-commercial'] : [],
         preload: join(here, 'preload.cjs'),
         contextIsolation: true,
         nodeIntegration: false,

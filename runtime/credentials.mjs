@@ -13,7 +13,7 @@ export async function installationId(dir) {
   return (await readFile(file, 'utf8')).trim();
 }
 export function validateDocument(document, kind, key, installation, now = Date.now()) {
-  if (!['license', 'inspection'].includes(kind) || !key) throw Error('Chave pública desta modalidade não configurada.');
+  if (kind !== 'inspection' || !key) throw Error('Chave pública desta modalidade não configurada.');
   const publicKey = createPublicKey(key);
   const data = Buffer.from(document.data, 'base64');
   if (
@@ -29,10 +29,9 @@ export function validateDocument(document, kind, key, installation, now = Date.n
     !item.issuer?.trim() ||
     !item.id?.trim() ||
     !(Date.parse(item.issuedAt) <= now) ||
-    ((kind === 'inspection' || item.expiresAt != null) && !(Date.parse(item.expiresAt) > now))
+    !(Date.parse(item.expiresAt) > now)
   )
     throw Error('Documento inválido, vencido ou de outra instalação.');
-  if (kind === 'license' && !item.holder?.trim()) throw Error('Titular obrigatório.');
   if (
     kind === 'inspection' &&
     (!item.firmware?.trim() ||
@@ -78,14 +77,10 @@ export function credentials({ installation, persistence, api, keys = {} }) {
   const collection = 'settings.signed';
   return {
     async register({ kind, document }, { actor } = {}) {
-      if (
-        !actor?.roles?.includes('admin') ||
-        !['license', 'inspection'].includes(kind) ||
-        JSON.stringify(document ?? {}).length > 65536
-      )
+      if (!actor?.roles?.includes('admin') || kind !== 'inspection' || JSON.stringify(document ?? {}).length > 65536)
         throw Error('Documento ou permissão inválida.');
       const item = await check(kind, document);
-      const id = kind === 'license' ? kind : 'inspection-' + item.vehicleId;
+      const id = 'inspection-' + item.vehicleId;
       const old = await persistence.getRecord(collection, id);
       await persistence.putRecord(
         collection,
@@ -98,9 +93,10 @@ export function credentials({ installation, persistence, api, keys = {} }) {
     async status() {
       const records = [];
       for (const { payload, id } of await persistence.listRecords(collection)) {
+        if (payload.kind !== 'inspection') continue;
         try {
           const item = await check(payload.kind, payload.document);
-          records.push({ id, valid: true, name: item.holder ?? item.technician, expiresAt: item.expiresAt });
+          records.push({ id, valid: true, name: item.technician, expiresAt: item.expiresAt });
         } catch {
           records.push({ id, valid: false });
         }
