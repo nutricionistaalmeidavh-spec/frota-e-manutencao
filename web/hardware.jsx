@@ -1,13 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { ports, starterProfile } from '../src/hardware.js';
 
+// Uma queda do servidor coloca a frota inteira em alerta; a lista completa fica no filtro.
+const MAX_ALARMS = 30;
 export function FleetWatch({ acknowledge, history = [], rows, filter, setFilter, select }) {
   const alarms = rows.filter((r) => r.payload.alert);
-  const recent = history.map((x) => ({
-    ...x,
-    key: x.id,
-    plate: rows.find((r) => r.payload.assetId === x.assetId)?.payload.plate ?? x.assetId,
-  }));
+  const plates = new Map(rows.map((r) => [r.payload.assetId, r.payload.plate]));
+  const recent = history.map((x) => ({ ...x, key: x.id, plate: plates.get(x.assetId) ?? x.assetId }));
   return (
     <div className="tracking-settings">
       <div className="section-header">
@@ -24,12 +23,18 @@ export function FleetWatch({ acknowledge, history = [], rows, filter, setFilter,
         </label>
       </div>
       <div aria-live="polite">
-        {alarms.map(({ payload: p }) => (
+        {alarms.slice(0, MAX_ALARMS).map(({ payload: p }) => (
           <button className="watch-warning" key={p.assetId} onClick={() => select(p.assetId)}>
             <strong>{p.plate}</strong> · {p.alert} ·{' '}
             {new Date(p.lossAt ?? p.position?.fixTime).toLocaleTimeString('pt-BR')}
           </button>
         ))}
+        {alarms.length > MAX_ALARMS && (
+          <p>
+            Mais {alarms.length - MAX_ALARMS} veículos com alerta. Escolha “Com alerta” para ver todos na lista e no
+            mapa.
+          </p>
+        )}
       </div>
       {recent.length > 0 && (
         <details>

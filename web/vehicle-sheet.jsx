@@ -199,7 +199,7 @@ export function VehicleSheet({ vehicle, backend, auth, meta, profile, navigate, 
     if (tab === 'summary' || enhanced.some(([id]) => id === tab)) return;
     setState({ loading: true, rows: [], error: '' });
     backend
-      .load({ screenId: tab, auth, context: tab === 'finance' ? { assetId: vehicle.assetId } : {} })
+      .load({ screenId: tab, auth, context: { assetId: vehicle.assetId } })
       .then((d) => {
         if (active)
           setState({

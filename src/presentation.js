@@ -29,6 +29,8 @@ import { createTransportIntegration } from './transportes/integration.mjs';
 import { createOperationalServices } from './fleet-operations.js';
 
 const rows = (records) => records.map((x) => x.payload);
+// Abas da ficha do veículo: só os registros dele, sem baixar a coleção inteira.
+const PAGED_ASSET_SCREENS = ['fuelings', 'tires', 'documents', 'work-orders', 'checklists'];
 const AUTOMATIC_ENTRY =
   /^(fuel:|maintenance:|commercial-income:|commercial-cost:|equipment-maintenance:|freight-income:)/;
 
@@ -254,6 +256,10 @@ export function createFleetMaintenancePresentation({
         const result = await persistence.pageRecords(PAGED_COLLECTIONS[screen], context.page);
         return { rows: result.rows, pagination: { total: result.total, offset: result.offset, limit: result.limit } };
       }
+      if (!context.page && context.assetId && PAGED_ASSET_SCREENS.includes(screen))
+        return {
+          rows: await queries.select(PAGED_COLLECTIONS[screen], { where: [['assetId', 'eq', context.assetId]] }),
+        };
       const result = await presentation.load(screen, context);
       return context.page && PAGED_LEDGERS.includes(screen) ? pageLedger(result.rows, context.page) : result;
     },

@@ -3,7 +3,13 @@ import { CompanySettings } from './company-settings.jsx';
 import './p6.css';
 import { readCsvRows } from '../src/fleet-import.js';
 import { CommercialEvidence } from './commercial-evidence.jsx';
-import { PAGED_COLLECTIONS, paginateRows, searchRows, lookupDependencies } from '../src/ux-performance.js';
+import {
+  PAGED_COLLECTIONS,
+  PAGED_LEDGERS,
+  paginateRows,
+  searchRows,
+  lookupDependencies,
+} from '../src/ux-performance.js';
 import './p4.css';
 
 import React, { useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
@@ -422,6 +428,13 @@ const metrics = [
   ['commercialBalanceMinor', 'Contas a receber', 'money'],
   ['commercialMarginMinor', 'Margem comercial direta', 'money'],
 ];
+function alertCounts(overview, meta) {
+  const counts = {};
+  for (const a of overview.alerts ?? [])
+    if (meta.navigation.some((n) => n.id === a.screen))
+      counts[a.screen] = (counts[a.screen] ?? 0) + Number(a.count ?? 0);
+  return counts;
+}
 function App() {
   const [profile, setProfile] = useProfile();
   const { compact, setCompact, closedGroups, toggleGroup } = useNavigationPreferences();
@@ -469,13 +482,20 @@ function App() {
     [tour, setTour] = useState(-1),
     [tourForced, setTourForced] = useState(false),
     [customerNames, setCustomerNames] = useState({});
-  const serverPaged = Object.hasOwn(PAGED_COLLECTIONS, screen);
+  const isLedger = PAGED_LEDGERS.includes(screen),
+    serverPaged = isLedger || Object.hasOwn(PAGED_COLLECTIONS, screen);
+  const screenContext = () => ({
+    ...(isLedger && financialScope),
+    ...(serverPaged && { page: { limit: pageSize, offset: (page - 1) * pageSize, search: query } }),
+  });
   const tourSteps = [
     ['fleet', '1. Cadastre os veículos', 'Informe placa e leituras iniciais.'],
     ['preventive-plans', '2. Planeje as manutenções', 'Crie os intervalos preventivos.'],
     ['field', '3. Organize a operação', 'Configure checklists e acompanhe a disponibilidade.'],
     ['finance', '4. Acompanhe os custos', 'Registre despesas e consulte os indicadores.'],
   ];
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
   const initialDraft = useRef({});
   const mainHeading = useRef(null),
     mobileMenuButton = useRef(null);
@@ -577,14 +597,12 @@ function App() {
       .load({
         screenId: screen,
         auth,
-        context: serverPaged
-          ? { page: { limit: pageSize, offset: (page - 1) * pageSize, search: query } }
-          : ['finance', 'receivables', 'payables', 'freight-receivables'].includes(screen)
-            ? financialScope
-            : {},
+        context: screenContext(),
       })
       .then((d) => {
-        if (active) setData(d);
+        if (!active) return;
+        setData(d);
+        if (screen === 'overview') setNavAlerts(alertCounts(d, meta));
       })
       .catch((e) => {
         if (active) setError(e.message);
@@ -733,18 +751,13 @@ function App() {
       setNavAlerts({});
       return;
     }
+    // No painel, a própria tela já traz os alertas; não repete a consulta.
+    if (screenRef.current === 'overview') return;
     let live = true;
     backend
       .load({ screenId: 'overview', auth })
       .then((d) => {
-        if (live) {
-          const counts = {};
-          for (const a of d.alerts ?? []) {
-            if (meta.navigation.some((n) => n.id === a.screen))
-              counts[a.screen] = (counts[a.screen] ?? 0) + Number(a.count ?? 0);
-          }
-          setNavAlerts(counts);
-        }
+        if (live) setNavAlerts(alertCounts(d, meta));
       })
       .catch(() => {
         if (live) setNavAlerts({});
@@ -1000,11 +1013,7 @@ function App() {
       const newData = await backend.load({
         screenId: screen,
         auth,
-        context: serverPaged
-          ? { page: { limit: pageSize, offset: (page - 1) * pageSize, search: query } }
-          : ['finance', 'receivables', 'payables', 'freight-receivables'].includes(screen)
-            ? financialScope
-            : {},
+        context: screenContext(),
       });
       setData(newData);
       setRefresh((n) => n + 1);
@@ -1737,7 +1746,7 @@ function App() {
                   <TrackingWorkspace backend={backend} auth={auth} initial={data} />
                 </Suspense>
               )}
-              {['finance', 'receivables', 'payables', 'freight-receivables'].includes(screen) && (
+              {isLedger && (
                 <section className="content-panel p6-filters">
                   <h2>Filtrar por competência</h2>
                   <div className="field-grid">
@@ -1794,23 +1803,12 @@ function App() {
                       data-tone={screen === 'finance' ? 'good' : screen === 'payables' ? 'warn' : 'info'}
                     >
                       {screen === 'finance'
-                        ? 'Receitas: + ' +
-                          brl(
-                            allRows
-                              .filter((r) => unwrap(r).direction === 'income')
-                              .reduce((n, r) => n + unwrap(r).amountMinor, 0),
-                          )
-                        : (screen === 'payables' ? 'A pagar: ' : 'A receber: ') +
-                          brl(allRows.reduce((n, r) => n + (unwrap(r).balanceMinor ?? 0), 0))}
+                        ? 'Receitas: + ' + brl(data.totals?.incomeMinor)
+                        : (screen === 'payables' ? 'A pagar: ' : 'A receber: ') + brl(data.totals?.balanceMinor)}
                     </strong>
                     {screen === 'finance' && (
                       <strong className="semantic-value" data-tone="danger">
-                        Despesas: −{' '}
-                        {brl(
-                          allRows
-                            .filter((r) => unwrap(r).direction === 'expense')
-                            .reduce((n, r) => n + unwrap(r).amountMinor, 0),
-                        )}
+                        Despesas: − {brl(data.totals?.expenseMinor)}
                       </strong>
                     )}
                   </div>
