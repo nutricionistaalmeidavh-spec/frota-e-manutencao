@@ -26,6 +26,8 @@ export function commercialLicense({required=false,root,storage,fetchImpl=fetch,n
    const data=JSON.parse(storage.decryptString(bytes))
    if(data.product===product&&data.installationId===device&&data.licenseId&&validDate(data.expiresAt)){
     current=data
+    if(storage.needsMigration?.(bytes))await save(data)
+    nextCheck=0
     return
    }
   }catch{/* A new code can replace a damaged receipt. */}

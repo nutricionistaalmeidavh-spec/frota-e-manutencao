@@ -1,6 +1,6 @@
 import {join,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {readFile,access} from 'node:fs/promises'
+import {readFile,access,writeFile,rename,rm} from 'node:fs/promises'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {createStandaloneHost} from './host.mjs'
@@ -8,11 +8,18 @@ import {createMobileAccess} from './mobile-access.mjs'
 import {createPrivateGps} from './private-gps.mjs'
 import {createTraccarClient} from './traccar-client.mjs'
 import {supervise} from './supervisor.mjs'
+import {publishLocalService} from './local-rpc.mjs'
+import {dpapiStorage} from './dpapi-storage.mjs'
+import {commercialLicense,licensedBackend} from './commercial-license.mjs'
+import {diagnostics} from './diagnostics.mjs'
 
 const exec=promisify(execFile)
-export function serviceConfig(env=process.env){
+export function serviceConfig(env=process.env,dataDir,storage){
  let cached,expires=0
  return async()=>{
+  if(dataDir&&storage&&!env.FROTA_TOKEN_FILE){
+   try{const d=JSON.parse(await readFile(join(dataDir,'tracking-config.json'),'utf8'));if(cached?.encrypted===d.token)return cached;cached={encrypted:d.token,token:storage.decryptString(Buffer.from(d.token,'base64')),publicUrl:d.publicUrl??''};expires=Date.now()+60000;return cached}catch{}
+  }
   if(Date.now()<expires)return cached
   let token=''
   if(env.FROTA_TOKEN_FILE)token=(await readFile(env.FROTA_TOKEN_FILE,'utf8')).trim()
@@ -28,27 +35,53 @@ export function serviceConfig(env=process.env){
   return cached
  }
 }
-export async function startService({dataDir,port=8787,lan=false,getConfig=serviceConfig(),notify=console.warn}){
+export async function startService({dataDir,port=8787,lan=false,storage,required=false,version=null,getConfig=serviceConfig(process.env,dataDir,storage),notify=console.warn,localRpc=false,autoMobile=true}){
  if(!dataDir)throw Error('Defina FROTA_DATA_DIR com o diretório de dados já inicializado.')
  await access(join(dataDir,'artisys-frota-manutencao.sqlite'))
  const api=createTraccarClient({getConfig})
  const host=await createStandaloneHost({dataDir,trackingApi:api})
- const mobile=createMobileAccess({dataDir:join(dataDir,'service-tls'),distDir:fileURLToPath(new URL('../dist/',import.meta.url)),backend:host.backend})
+ const license=commercialLicense({required,root:dataDir,storage})
+ const backend=licensedBackend(host.backend,license)
+ const mobile=createMobileAccess({dataDir:join(dataDir,'service-tls'),distDir:fileURLToPath(new URL('../dist/',import.meta.url)),backend,storage})
  const relay=createPrivateGps(dataDir)
- let stop
- const close=async()=>{stop?.();relay.stop();await mobile.stop();await host.close()}
+ const mobilePreference=join(dataDir,'service-mobile.json')
+ const startMobile=()=>mobile.start({host:lan?'0.0.0.0':'127.0.0.1',port})
+ let stop,closeRpc,closed=false
+ async function control({name,auth,input}={}){
+  const session=await backend.validate(auth??{})
+  if(!session?.user?.roles?.includes('admin'))throw Error('Somente administrador.')
+  if(name==='mobile.status')return mobile.status()
+  if(name==='mobile.start'){
+   const status=await startMobile()
+   if(localRpc)try{await writeFile(mobilePreference+'.tmp','{"enabled":true}',{mode:0o600});await rename(mobilePreference+'.tmp',mobilePreference)}catch(e){await mobile.stop();throw e}
+   return status
+  }
+  if(name==='mobile.stop'){await rm(mobilePreference,{force:true});await mobile.stop();return mobile.status()}
+  if(name==='mobile.newCode')return mobile.newCode()
+  if(name==='relay.change'){await relay.change(input);return relay.status()}
+  if(name==='relay.status')return relay.status()
+  if(name==='tracking.diagnose')return diagnostics(api,relay)
+  throw Error('Operação de serviço não permitida.')
+ }
+ const close=async()=>{if(closed)return;closed=true;stop?.();relay.stop();await closeRpc?.();await mobile.stop();await host.close()}
  try{
-  const status=await mobile.start({host:lan?'0.0.0.0':'127.0.0.1',port})
+  if(localRpc)closeRpc=await publishLocalService({dataDir,backend,control,license,storage,version})
+  if(autoMobile)await startMobile()
+  else if((await readFile(mobilePreference,'utf8').then(JSON.parse,()=>({}))).enabled){
+   try{await startMobile()}catch(e){notify('Acesso móvel: '+e.message)}
+  }
   await relay.restore()
   stop=supervise(host,join(dataDir,'backups'),notify,getConfig)
-  return {status,close,newCode:()=>mobile.newCode().pairingCode}
+  return {status:mobile.status(),close,newCode:()=>mobile.newCode().pairingCode}
  }catch(e){await close();throw e}
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  process.umask(0o077)
- const service=await startService({dataDir:process.env.FROTA_DATA_DIR,lan:process.argv.includes('--lan')})
- console.log(service.status.url,service.status.certificateFingerprint)
- if(process.stdin.isTTY){
+ const pkg=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'))
+ const managed=process.argv.includes('--managed')
+ const service=await startService({dataDir:process.env.FROTA_DATA_DIR,lan:process.argv.includes('--lan'),storage:process.platform==='win32'?dpapiStorage():undefined,required:pkg.frotaEdition==='commercial',version:pkg.version,localRpc:true,autoMobile:!managed})
+ console.log('Servidor Frota iniciado.',service.status.url??'Acesso móvel desativado.')
+ if(!managed&&process.stdin.isTTY){
   console.log('Digite parear para obter um código temporário.')
   process.stdin.on('data',input=>{if(input.toString().trim()==='parear')console.log(service.newCode())})
  }
