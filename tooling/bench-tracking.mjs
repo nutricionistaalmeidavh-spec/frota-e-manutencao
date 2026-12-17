@@ -143,7 +143,9 @@ async function measure() {
       ...(isTeltonika(n) ? { hardware: { manufacturer: 'Teltonika', model: 'FMB920', protocol: 'teltonika' } } : {}),
     });
   }
-  console.error(devices + ' rastreadores vinculados, ' + guarded + '% sob vigilância. Enviando por ' + minutes + ' min…');
+  console.error(
+    devices + ' rastreadores vinculados, ' + guarded + '% sob vigilância. Enviando por ' + minutes + ' min…',
+  );
   const generator = fork(fileURLToPath(import.meta.url), [...process.argv.slice(2), '--generate']);
   const counters = () =>
     new Promise((resolve) => {
