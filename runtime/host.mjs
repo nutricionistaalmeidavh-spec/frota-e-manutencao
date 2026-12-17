@@ -24,7 +24,7 @@ export async function createStandaloneHost({dataDir,backupDir=join(dataDir,'back
  const serial=fn=>{const next=tail.then(fn);tail=next.catch(()=>{});return next};
  const journal=openJournal(dataDir)
  journal.import(await cur.listRecords('tracking.starter-log'))
- const p={productId:PID};for(const n of ['putRecord','getRecord','listRecords','pageRecords','listCollections','softDeleteRecord','purgeRecord','recordHistory','schemaState','health'])p[n]=(...args)=>serial(()=>args[0]==='tracking.starter-log'&&journal[n]?journal[n](...args):cur[n](...args));
+ const p={productId:PID,withActor:(actor,fn)=>authors.run(actor,fn)};for(const n of ['putRecord','getRecord','listRecords','pageRecords','listCollections','softDeleteRecord','purgeRecord','recordHistory','auditRecords','schemaState','health'])p[n]=(...args)=>serial(()=>args[0]==='tracking.starter-log'&&journal[n]?journal[n](...args):cur[n](...args));
  async function closed(fn){const old=cur;await old.close();cur=null;try{return await fn()}finally{cur=await open();journal.import(await cur.listRecords("tracking.starter-log"))}}
  async function snapshot(id){safeId(id);const path=join(backupDir,id+'.sqlite'),temp=path+'.'+randomUUID()+'.tmp';try{await copyFile(dbPath,temp);validate(temp,m);await copyFile(temp,path,1);
  const auditFile=join(backupDir,id+'.journal')

@@ -22,6 +22,8 @@ jobs:
           node-version: '22'
       - name: Instalar dependencias
         run: npm ci --no-audit --no-fund
+      - name: Auditar dependências de produção (bloqueia alto e crítico)
+        run: npm audit --omit=dev --audit-level=high
       - name: Testar contratos, Agro, canonicidade e build web
         run: npm run check
       - name: Validar contrato de telas, acoes e persistencia
