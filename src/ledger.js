@@ -1,3 +1,4 @@
+import { administrationFinance } from './fleet-administration.js';
 import { createQueries } from '../shared/query.mjs';
 import { hasPeriod, periodWhere } from './periods.js';
 
@@ -81,15 +82,16 @@ export function createLedger({ persistence, payments, commercial, transport }) {
 
   /** Lançamentos com baixas, saldo e situação calculados. */
   async function entries(period) {
-    const [base, orders, fuelings, services, freights, settled] = await Promise.all([
+    const [base, orders, fuelings, services, freights, administration, settled] = await Promise.all([
       own(period),
       maintenance(period),
       fuel(period),
       commercial.financeRecords(period),
       transport.financeRecords(period),
+      administrationFinance(persistence, period),
       paymentsByEntry(),
     ]);
-    const records = [...base, ...orders, ...fuelings, ...services, ...freights];
+    const records = [...base, ...orders, ...fuelings, ...services, ...freights, ...administration];
     if (new Set(records.map((x) => x.id)).size !== records.length)
       throw Error('Conflito de identificadores financeiros; revise os cadastros.');
     return records.map((r) => {
@@ -141,7 +143,7 @@ export function createLedger({ persistence, payments, commercial, transport }) {
   async function expenseTotal() {
     const sum = async (collection, field, where = []) =>
       (await queries.aggregate(collection, { sum: [field], where }))[0].sum[field];
-    const [base, orders, fuelings, services, equipment] = await Promise.all([
+    const [base, orders, fuelings, services, equipment, obligations] = await Promise.all([
       sum(FINANCE, 'amountMinor', [['direction', 'eq', 'expense']]),
       sum('maintenance.work-orders', 'totalCostMinor', [
         ['status', 'eq', 'completed'],
@@ -153,13 +155,14 @@ export function createLedger({ persistence, payments, commercial, transport }) {
         ['actualCostMinor', 'gt', 0],
       ]),
       commercial.equipmentCosts(),
+      sum('fleet.obligations', 'amountMinor', [['status', 'eq', 'open']]),
     ]);
-    return base + orders + fuelings + services + equipment.reduce((n, r) => n + r.payload.amountMinor, 0);
+    return base + orders + fuelings + services + obligations + equipment.reduce((n, r) => n + r.payload.amountMinor, 0);
   }
 
   /** Despesas em aberto com vencimento até a data. Combustível e OS não têm vencimento. */
   async function duePayables(until) {
-    const [base, services, paid] = await Promise.all([
+    const [base, services, paid, obligations] = await Promise.all([
       queries.select(FINANCE, {
         fields: ['id', 'description', 'amountMinor', 'dueDate', 'settlements'],
         where: [
@@ -176,10 +179,23 @@ export function createLedger({ persistence, payments, commercial, transport }) {
         ],
       }),
       queries.aggregate('finance.payments', { groupBy: ['entryId'], sum: ['amountMinor'] }),
+      queries.select('fleet.obligations', {
+        where: [
+          ['status', 'eq', 'open'],
+          ['dueDate', 'lte', until],
+        ],
+      }),
     ]);
     const payment = new Map(paid.map((x) => [x.entryId, x.sum.amountMinor]));
     return [
       ...base.map((e) => ({ ...e, settledMinor: total(list(e.settlements)) })),
+      ...obligations.map(({ payload: p }) => ({
+        id: 'obligation:' + p.id,
+        description: p.description,
+        amountMinor: p.amountMinor,
+        dueDate: p.dueDate,
+        settledMinor: 0,
+      })),
       ...services.map((s) => ({
         id: 'commercial-cost:' + s.id,
         description: 'Custo direto OS ' + s.id,

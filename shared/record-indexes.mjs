@@ -51,6 +51,10 @@ export const RECORD_INDEXES = Object.freeze([
     collection: 'fleet-maintenance.checklists',
     fields: ['fieldInspection', 'assetId', 'templateId', 'capturedAt'],
   },
+  { name: 'obligation_due', collection: 'fleet.obligations', fields: ['status', 'dueDate'] },
+  { name: 'rental_asset', collection: 'fleet.rentals', fields: ['assetId', 'status', 'from'] },
+  { name: 'rental_measure_period', collection: 'fleet.rental-measurements', fields: ['rentalId', 'from'] },
   { name: 'alert_date', collection: 'tracking.alerts', fields: ['at'] },
+  { name: 'alert_asset_date', collection: 'tracking.alerts', fields: ['assetId', 'at'] },
   { name: 'audit_date', collection: 'security-audit', fields: ['at'] },
 ]);

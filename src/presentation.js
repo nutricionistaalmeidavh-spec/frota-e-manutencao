@@ -27,13 +27,15 @@ import { createInventoryService } from './inventory.js';
 import { createDocumentService } from './documents.js';
 import { createSecurityService } from './security.js';
 import { createTransportIntegration } from './transportes/integration.mjs';
+import { createDriverWorkspace } from './driver-workspace.js';
+import { createFleetAdministration } from './fleet-administration.js';
 import { createOperationalServices } from './fleet-operations.js';
 
 const rows = (records) => records.map((x) => x.payload);
 // Abas da ficha do veículo: só os registros dele, sem baixar a coleção inteira.
 const PAGED_ASSET_SCREENS = ['fuelings', 'tires', 'documents', 'work-orders', 'checklists'];
 const AUTOMATIC_ENTRY =
-  /^(fuel:|maintenance:|commercial-income:|commercial-cost:|equipment-maintenance:|freight-income:)/;
+  /^(fuel:|maintenance:|commercial-income:|commercial-cost:|equipment-maintenance:|freight-income:|obligation:|rental:)/;
 
 /** Composição dos serviços em telas. Regras de negócio ficam nos módulos importados acima. */
 export function createFleetMaintenancePresentation({
@@ -65,6 +67,7 @@ export function createFleetMaintenancePresentation({
   const { orders, livePlanRecords } = maintenance;
   const commercial = createCommercialServices({ persistence, fleet, getCompany });
   const transport = createTransportIntegration({ persistence, fleet, finance });
+  const driverWorkspace = createDriverWorkspace({ persistence, security, transport });
   const field = createFieldService({ persistence, fleet, checklists });
   const ledger = createLedger({ persistence, payments, commercial, transport });
   const { economics, reportRows } = createEconomics({ persistence, fleet, ledger, commercial, transport });
@@ -140,6 +143,8 @@ export function createFleetMaintenancePresentation({
       actions: { save: vehicles.recordReading, correct: (i, { actor } = {}) => correctMeter(persistence, i, actor) },
     },
     ...maintenance.screens,
+    'fleet-administration': createFleetAdministration({ persistence, assertVehicle }),
+    'driver-workspace': driverWorkspace.screen,
     schedule: createSchedule({ persistence, transport }),
     inventory: {
       kind: 'inventory',
@@ -227,6 +232,7 @@ export function createFleetMaintenancePresentation({
         auditWrites: await persistence.auditRecords?.(ctx.audit),
         signed: await recovery?.signed?.status(),
         accounts: await security.accounts(),
+        driverAssignments: await driverWorkspace.assignments(),
         audit: rows(await queries.select('security-audit', { orderBy: 'at', desc: true, limit: 50 })),
         local: { mode: 'local-first', networkRequired: false },
         company: await getCompany(),
@@ -235,6 +241,7 @@ export function createFleetMaintenancePresentation({
       actions: {
         signedDocument: (i, context) => recovery.signed.register(i, context),
         account: (i, { actor }) => security.changeAccount(i, actor),
+        assignDriver: driverWorkspace.assign,
         saveCompany: async (i) => {
           const old = await companyRepo.get('company');
           if (i.expectedVersion != null && i.expectedVersion !== (old?.version ?? 0))
@@ -298,7 +305,10 @@ export function createFleetMaintenancePresentation({
         }
         return result;
       };
-      if (screen === 'tracking' && ['history', 'starterLog', 'orderHistory', 'export'].includes(action))
+      if (
+        screen === 'tracking' &&
+        ['history', 'starterLog', 'orderHistory', 'export', 'searchAlerts', 'telemetryReport'].includes(action)
+      )
         return execute();
       return writes(writeKeys(screen, action, input), execute);
     },

@@ -16,12 +16,14 @@ export const SECURITY_POLICY = Object.freeze({
     'session:revoke',
   ],
   operator: ['fleet:read', 'fleet:write', 'inventory:read', 'reports:read', 'session:revoke'],
+  driver: ['driver:read', 'driver:write', 'session:revoke'],
   viewer: ['fleet:read', 'reports:read', 'session:revoke'],
 });
 export const PRESENTATION_ACCESS = Object.freeze({
   defaultRead: 'fleet:read',
   defaultWrite: 'fleet:write',
   screens: Object.freeze({
+    'driver-workspace': { read: 'driver:read', write: 'driver:write' },
     readings: { actions: { correct: 'settings:admin' } },
     fuelings: { actions: { correct: 'settings:admin' } },
     field: {
@@ -35,7 +37,13 @@ export const PRESENTATION_ACCESS = Object.freeze({
     tracking: {
       read: 'tracking:read',
       write: 'settings:admin',
-      actions: { history: 'tracking:read', export: 'tracking:read', orderHistory: 'tracking:read' },
+      actions: {
+        history: 'tracking:read',
+        export: 'tracking:read',
+        orderHistory: 'tracking:read',
+        searchAlerts: 'tracking:read',
+        telemetryReport: 'tracking:read',
+      },
     },
     fleet: {
       read: 'fleet:read',
@@ -43,6 +51,7 @@ export const PRESENTATION_ACCESS = Object.freeze({
       actions: { remove: 'fleet:archive', reactivate: 'fleet:archive', purge: 'fleet:purge' },
     },
     inventory: { read: 'inventory:read', write: 'inventory:write' },
+    'fleet-administration': { read: 'finance:read', write: 'finance:write' },
     finance: { read: 'finance:read', write: 'finance:write' },
     receivables: { read: 'finance:read', write: 'finance:write' },
     'equipment-plans': { read: 'fleet:read', write: 'fleet:write' },

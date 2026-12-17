@@ -19,8 +19,9 @@ export function writeLocks() {
   };
 }
 export function writeKeys(screen, action, input = {}) {
-  if (['fleet-import', 'settings'].includes(screen)) return [];
-  if (screen === 'tracking') return ['vehicle:' + input.assetId];
+  if (['fleet-import', 'settings', 'fleet-administration'].includes(screen)) return [];
+  if (screen === 'tracking')
+    return [...(['link', 'revoke'].includes(action) ? ['tracking-identity'] : []), 'vehicle:' + input.assetId];
   if (
     [
       'fleet',
@@ -30,6 +31,7 @@ export function writeKeys(screen, action, input = {}) {
       'work-orders',
       'service-orders',
       'freights',
+      'driver-workspace',
       'inventory',
       'field',
       'checklists',

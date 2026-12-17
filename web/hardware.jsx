@@ -1,9 +1,47 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { AlertHistory } from './alert-history.jsx';
 import { ports, starterProfile } from '../src/hardware.js';
 
 // Uma queda do servidor coloca a frota inteira em alerta; a lista completa fica no filtro.
 const MAX_ALARMS = 30;
-export function FleetWatch({ acknowledge, history = [], rows, filter, setFilter, select }) {
+export function FleetWatch({ acknowledge, history = [], rows, filter, setFilter, select, searchAlerts }) {
+  const [sound, setSound] = useState(false);
+  const audio = useRef(null),
+    last = useRef(null);
+  useEffect(() => {
+    if (!sound || !history[0] || history[0].id === last.current) return;
+    last.current = history[0].id;
+    if (history[0].severity !== 'critical' || history[0].ack || Date.now() - Date.parse(history[0].at) > 120000) return;
+    const context = audio.current;
+    if (!context || context.state !== 'running') return;
+    const oscillator = context.createOscillator(),
+      gain = context.createGain();
+    oscillator.frequency.value = 660;
+    gain.gain.value = 0.12;
+    oscillator.connect(gain).connect(context.destination);
+    oscillator.start();
+    oscillator.stop(context.currentTime + 0.3);
+  }, [sound, history]);
+  useEffect(
+    () => () => {
+      void audio.current?.close();
+    },
+    [],
+  );
+  async function toggleSound() {
+    if (sound) {
+      setSound(false);
+      return;
+    }
+    try {
+      audio.current ??= new (globalThis.AudioContext || globalThis.webkitAudioContext)();
+      await audio.current.resume();
+      last.current = history[0]?.id;
+      setSound(true);
+    } catch {
+      setSound(false);
+    }
+  }
   const alarms = rows.filter((r) => r.payload.alert);
   const plates = new Map(rows.map((r) => [r.payload.assetId, r.payload.plate]));
   const recent = history.map((x) => ({ ...x, key: x.id, plate: plates.get(x.assetId) ?? x.assetId }));
@@ -22,6 +60,9 @@ export function FleetWatch({ acknowledge, history = [], rows, filter, setFilter,
           </select>
         </label>
       </div>
+      <button type="button" className="secondary" aria-pressed={sound} onClick={toggleSound}>
+        {sound ? 'Silenciar alertas' : 'Ativar som de alertas críticos'}
+      </button>
       <div aria-live="polite">
         {alarms.slice(0, MAX_ALARMS).map(({ payload: p }) => (
           <button className="watch-warning" key={p.assetId} onClick={() => select(p.assetId)}>
@@ -57,6 +98,7 @@ export function FleetWatch({ acknowledge, history = [], rows, filter, setFilter,
           ))}
         </details>
       )}
+      {searchAlerts && <AlertHistory search={searchAlerts} plates={plates} acknowledge={acknowledge} />}
       <p>Horários dos alertas em hora local. Sem comunicação, a posição exibida pode estar desatualizada.</p>
     </div>
   );
@@ -77,6 +119,7 @@ export function matchWatch({ payload: p }, filter) {
 }
 export function Hardware({ asset, linked: p, control, call, run, busy, setNotice }) {
   const [protocol, setProtocol] = useState('gt06');
+  const [model, setModel] = useState('custom');
   const [log, setLog] = useState(null);
   const [step, setStep] = useState(1);
   if (!p?.active)
@@ -91,12 +134,27 @@ export function Hardware({ asset, linked: p, control, call, run, busy, setNotice
             <div className="tracking-fields">
               <label>
                 Protocolo do equipamento
-                <select value={protocol} onChange={(e) => setProtocol(e.target.value)}>
+                <select
+                  value={protocol}
+                  onChange={(e) => {
+                    setProtocol(e.target.value);
+                    setModel('custom');
+                  }}
+                >
                   <option value="gt06">GT06</option>
                   <option value="teltonika">Teltonika</option>
                 </select>
               </label>
               <strong>TCP · porta {ports[protocol]}</strong>
+              {protocol === 'teltonika' && (
+                <label>
+                  Modelo
+                  <select value={model} onChange={(e) => setModel(e.target.value)}>
+                    <option value="custom">Outro modelo (verificar manual)</option>
+                    <option value="FMB920">Teltonika FMB920</option>
+                  </select>
+                </label>
+              )}
             </div>
             <p>
               Confira o protocolo no manual. No Windows, ative as portas locais em Configuração do rastreamento. O
@@ -129,11 +187,16 @@ export function Hardware({ asset, linked: p, control, call, run, busy, setNotice
             <div className="tracking-fields">
               <label>
                 Fabricante
-                <input name="manufacturer" required maxLength={60} />
+                <input
+                  name="manufacturer"
+                  defaultValue={model === 'FMB920' ? 'Teltonika' : ''}
+                  required
+                  maxLength={60}
+                />
               </label>
               <label>
                 Modelo
-                <input name="model" required maxLength={60} />
+                <input name="model" defaultValue={model === 'FMB920' ? model : ''} required maxLength={60} />
               </label>
               <label>
                 IMEI

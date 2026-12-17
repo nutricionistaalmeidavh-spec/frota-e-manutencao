@@ -18,6 +18,7 @@ Este índice é o ponto de entrada para operação, suporte e desenvolvimento. O
 | [V2: desempenho](V2_P4.md) | Paginação, alertas e UX |
 | [P15: desempenho](P15-DESEMPENHO.md) | Consultas, medições e teste com 1.000 rastreadores |
 | [P6: refinamentos](P6-REFINEMENTS.md) | Importação, filtros, permissões e identidade |
+| [Roadmap de código](ROADMAP-CODIGO.md) | Entregas e pendências exclusivamente de software |
 | [Status atual](../PRODUCT_STATUS.md) | Escopo e limites da validação |
 
 ## Histórico técnico e migração

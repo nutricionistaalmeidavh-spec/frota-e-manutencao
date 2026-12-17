@@ -39,15 +39,16 @@ export async function exportSet(dir, external, id, { gpsFile, coordinated = fals
     }
     files.push(original);
   }
-  const gps = coordinated
-    ? null
-    : (await readdir(external))
-        .filter((f) => /^tracking-\d{8}-\d{6}\.dump$/.test(f))
-        .sort()
-        .pop();
-  if (gps) {
-    const dump = await check(external, gps);
-    if (Math.abs(Date.parse(dump.at) - Date.parse(files[0].at)) < 86400000) files.push(dump);
+  // Legacy manual exports can still describe a separate GPS dump, explicitly never coordinated.
+  if (!coordinated && !gpsFile) {
+    const legacy = (await readdir(external))
+      .filter((n) => /^tracking-\d{8}-\d{6}\.dump$/.test(n))
+      .sort()
+      .pop();
+    if (legacy) {
+      const dump = await check(external, legacy);
+      if (Math.abs(Date.parse(dump.at) - Date.parse(files[0].at)) < 86400000) files.push(dump);
+    }
   }
   const manifest = { id, files, includesGps: files.length === 3, coordinated: coordinated && files.length === 3 };
   const path = join(external, id + '.json');

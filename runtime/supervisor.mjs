@@ -1,3 +1,4 @@
+import { optionalAlertWebhook } from './alert-webhook.mjs';
 import { watchStream } from './gps-stream.mjs';
 import { readdir, rm, mkdir, rename } from 'node:fs/promises';
 import { exportSet, validateLocalSet, validateRecoveryManifest } from './backup-set.mjs';
@@ -9,6 +10,7 @@ export async function dailyBackup(
   now = new Date(),
   { gpsBackup, external = process.env.ARTISYS_FROTA_BACKUP_DIR || dir } = {},
 ) {
+  if (typeof external === 'function') external = (await external()) || dir;
   const id = 'daily-' + now.toISOString().slice(0, 10);
   const existing = await validateRecoveryManifest(dir, id).catch(() => null);
   const prior = await validateLocalSet(dir, id).catch(() => null);
@@ -38,10 +40,10 @@ export async function dailyBackup(
   }
   const gpsFile =
     existing?.coordinated && !needsFresh ? id + '-gps.dump' : gpsExpected ? await gpsBackup(dir, id) : null;
-  await exportSet(dir, dir, id, { gpsFile, coordinated: !!gpsBackup });
+  await exportSet(dir, dir, id, { gpsFile, coordinated: true });
   if (external !== dir) {
     await mkdir(external, { recursive: true });
-    await exportSet(dir, external, id, { gpsFile, coordinated: !!gpsBackup });
+    await exportSet(dir, external, id, { gpsFile, coordinated: true });
   }
   const names = (await readdir(dir))
     .filter((n) => /^daily-\d{4}-\d\d-\d\d\.sqlite$/.test(n))
@@ -63,10 +65,24 @@ export async function dailyBackup(
   return id;
 }
 export function supervise(host, dir, notify, getConfig, options = {}) {
+  let webhook;
+  try {
+    webhook = options.webhook ?? optionalAlertWebhook();
+  } catch (e) {
+    notify('Webhook opcional: ' + e.message);
+  }
+  const health = {
+    startedAt: new Date().toISOString(),
+    lastPoll: null,
+    trackingError: null,
+    lastBackup: null,
+    backupError: null,
+  };
   let stopped = false,
     timer,
     backupTimer,
     lastAlert;
+  const delivered = new Set();
   let pending = false,
     working = false;
   async function poll() {
@@ -80,13 +96,31 @@ export function supervise(host, dir, notify, getConfig, options = {}) {
     const started = Date.now();
     try {
       const data = await host.presentation.load('tracking');
+      health.lastPoll = new Date().toISOString();
+      health.trackingError =
+        data.error || (data.status?.configured && !data.status?.online ? 'Servidor GPS indisponível' : null);
       if (data.error) notify(data.error);
+      // Best effort, bounded and separate from persistent local history.
+      if (webhook)
+        for (const alert of (data.alertHistory ?? []).slice(0, 20)) {
+          if (
+            alert.severity !== 'critical' ||
+            alert.ack ||
+            delivered.has(alert.id) ||
+            Date.now() - Date.parse(alert.at) > 120000
+          )
+            continue;
+          delivered.add(alert.id);
+          if (delivered.size > 500) delivered.delete(delivered.values().next().value);
+          void webhook(alert).catch(() => notify('Falha no webhook opcional. Alerta preservado no histórico local.'));
+        }
       const newest = data.alertHistory?.[0];
       if (newest && newest.id !== lastAlert) {
         if (lastAlert || Date.now() - Date.parse(newest.at) < 120000) notify(newest.assetId + ' · ' + newest.alert);
         lastAlert = newest.id;
       }
     } catch (e) {
+      health.trackingError = e.message;
       notify(e.message);
     }
     working = false;
@@ -96,7 +130,10 @@ export function supervise(host, dir, notify, getConfig, options = {}) {
   async function backup() {
     try {
       await dailyBackup(host, dir, new Date(), options);
+      health.lastBackup = new Date().toISOString();
+      health.backupError = null;
     } catch (e) {
+      health.backupError = e.message;
       notify('Backup diário: ' + e.message);
     }
     if (!stopped) backupTimer = setTimeout(backup, 3600000);
@@ -104,10 +141,12 @@ export function supervise(host, dir, notify, getConfig, options = {}) {
   const unsubscribe = getConfig ? watchStream(getConfig, poll) : null;
   void poll();
   void backup();
-  return () => {
+  const stop = () => {
     stopped = true;
     unsubscribe?.();
     clearTimeout(timer);
     clearTimeout(backupTimer);
   };
+  stop.status = () => ({ ...health });
+  return stop;
 }

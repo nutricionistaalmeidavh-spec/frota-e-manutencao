@@ -6,7 +6,7 @@
 // Cria veículos e vínculos (--guarded: % sob vigilância) em um banco temporário e imprime um resumo em JSON.
 import { fork } from 'node:child_process';
 import { connect } from 'node:net';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm, stat, appendFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
@@ -22,6 +22,40 @@ const devices = option('devices', 1000),
   interval = option('interval', 30) * 1000,
   guarded = option('guarded', 10);
 const token = process.env.GPS_TEST_TOKEN;
+if (
+  !Number.isInteger(devices) ||
+  devices < 1 ||
+  devices > 10000 ||
+  !Number.isFinite(minutes) ||
+  minutes <= 0 ||
+  minutes > 4320 ||
+  interval < 1000 ||
+  interval > 3600000 ||
+  guarded < 0 ||
+  guarded > 100
+)
+  throw Error('Parâmetros de carga inválidos.');
+const reportIndex = process.argv.indexOf('--report');
+const reportFile = reportIndex < 0 ? null : process.argv[reportIndex + 1];
+if (reportIndex >= 0 && !reportFile) throw Error('Informe caminho para o relatório.');
+function reservoir(cap = 20000) {
+  const samples = [];
+  let count = 0;
+  return {
+    samples,
+    get count() {
+      return count;
+    },
+    push(value) {
+      count++;
+      if (samples.length < cap) samples.push(value);
+      else {
+        const at = Math.floor(Math.random() * count);
+        if (at < cap) samples[at] = value;
+      }
+    },
+  };
+}
 
 const u16 = (n) => Buffer.from([n >> 8, n & 255]);
 function crc16(bytes) {
@@ -161,9 +195,11 @@ async function measure() {
   delay.enable();
   const cpuBefore = process.cpuUsage(),
     startedAt = performance.now();
-  const tracking = [],
-    overview = [],
-    age = [];
+  const tracking = reservoir(),
+    overview = reservoir(),
+    age = reservoir();
+  let peakRss = 0,
+    lastReport = 0;
   let last;
   while (performance.now() - startedAt < minutes * 60000) {
     let start = performance.now();
@@ -174,6 +210,22 @@ async function measure() {
     overview.push(performance.now() - start);
     for (const { payload } of last.rows)
       if (payload.position) age.push((Date.now() - Date.parse(payload.position.fixTime)) / 1000);
+    peakRss = Math.max(peakRss, process.memoryUsage().rss);
+    if (reportFile && performance.now() - lastReport > 60000) {
+      lastReport = performance.now();
+      await appendFile(
+        reportFile,
+        JSON.stringify({
+          at: new Date().toISOString(),
+          elapsedMs: performance.now() - startedAt,
+          trackingLoadMs: summary(tracking.samples),
+          overviewLoadMs: summary(overview.samples),
+          positionAgeSeconds: summary(age.samples),
+          rssMb: process.memoryUsage().rss / 1e6,
+          databaseBytes: (await stat(file)).size,
+        }) + '\n',
+      );
+    }
     await wait(5000);
   }
   delay.disable();
@@ -190,12 +242,13 @@ async function measure() {
         minutes,
         intervalSeconds: interval / 1000,
         generated,
-        trackingLoadMs: summary(tracking),
-        overviewLoadMs: summary(overview),
-        positionAgeSeconds: summary(age),
+        trackingLoadMs: { ...summary(tracking.samples), observations: tracking.count },
+        overviewLoadMs: { ...summary(overview.samples), observations: overview.count },
+        positionAgeSeconds: { ...summary(age.samples), observations: age.count },
         eventLoopDelayMs: { p50: delay.percentile(50) / 1e6, p99: delay.percentile(99) / 1e6, max: delay.max / 1e6 },
         cpuPercent: Math.round(((cpu.user + cpu.system) / 1000 / elapsed) * 100),
         rssMb: Math.round(process.memoryUsage().rss / 1e6),
+        peakRssMb: Math.round(peakRss / 1e6),
         payloadKb: Math.round(JSON.stringify(last).length / 1024),
         databaseGrowthKb: Math.round(((await stat(file)).size - sizeBefore) / 1024),
         states: Object.fromEntries(Object.entries(states).map(([state, rows]) => [state, rows.length])),

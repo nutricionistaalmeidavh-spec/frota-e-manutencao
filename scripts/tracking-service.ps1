@@ -1,4 +1,4 @@
-param([ValidateSet('install','start','stop','tunnel','tunnel-stop','backup','restore','retention','hardware','phones','renew')][string]$Action='install',[int]$RetentionDays=0,[switch]$ConfirmRetention,[string]$RestoreFile='',[switch]$ConfirmRestore)
+param([ValidateSet('install','start','stop','tunnel','tunnel-stop','backup','restore','retention','retention-schedule','retention-disable','hardware','phones','renew')][string]$Action='install',[int]$RetentionDays=0,[switch]$ConfirmRetention,[string]$RestoreFile='',[switch]$ConfirmRestore)
 function Sha256([string]$Path) { $h=[Security.Cryptography.SHA256]::Create();$s=[IO.File]::OpenRead([IO.Path]::GetFullPath($Path));try{return ([BitConverter]::ToString($h.ComputeHash($s))).Replace('-','').ToLowerInvariant()}finally{$s.Dispose();$h.Dispose()} }
 $ErrorActionPreference='Stop'
 $principal=[Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
@@ -323,4 +323,31 @@ COMMIT;
   }finally{Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue}
   Write-Host 'Retencao aplicada. Backup de seguranca preservado.'
  }finally{if($wasRunning){StartTracking}}
+}
+
+elseif($Action -eq 'retention-schedule'){
+ if($RetentionDays -eq 0){
+  $raw=Read-Host 'Manter quantos dias no historico GPS (30 a 3650)?'
+  if($raw -notmatch '^[0-9]{2,4}$'){throw 'Periodo invalido.'}
+  $RetentionDays=[int]$raw
+ }
+ if($RetentionDays -lt 30 -or $RetentionDays -gt 3650){throw 'Periodo invalido.'}
+ Write-Host 'A tarefa semanal fara backup verificado antes de excluir telemetria antiga e podera interromper GPS durante a manutencao. Escolha um horario sem operacao.'
+ if((Read-Host 'Digite AGENDAR para confirmar') -ne 'AGENDAR'){throw 'Cancelado'}
+ $hour=Read-Host 'Horario local semanal de domingo (HH:mm)'
+ if($hour -notmatch '^([01][0-9]|2[0-3]):[0-5][0-9]$'){throw 'Horario invalido.'}
+ $taskScript=Join-Path $bin 'retention-task.ps1'
+ Copy-Item -LiteralPath $PSCommandPath -Destination $taskScript -Force
+ $ps=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+ $argument='-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$taskScript+'" -Action retention -RetentionDays '+$RetentionDays+' -ConfirmRetention'
+ $job=New-ScheduledTaskAction -Execute $ps -Argument $argument
+ $trigger=New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At ([DateTime]::ParseExact($hour,'HH:mm',[Globalization.CultureInfo]::InvariantCulture))
+ $settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 3)
+ Register-ScheduledTask -TaskName 'ArtiSysTrackingRetention' -Action $job -Trigger $trigger -Settings $settings -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+ Write-Host 'Retencao semanal configurada. Backups nao serao excluidos por esta tarefa.'
+}
+elseif($Action -eq 'retention-disable'){
+ if((Read-Host 'Digite DESATIVAR para remover a tarefa de retencao semanal') -ne 'DESATIVAR'){throw 'Cancelado'}
+ if(Get-ScheduledTask -TaskName 'ArtiSysTrackingRetention' -ErrorAction SilentlyContinue){Unregister-ScheduledTask -TaskName 'ArtiSysTrackingRetention' -Confirm:$false}
+ Write-Host 'Agendamento desativado. Dados e backups preservados.'
 }

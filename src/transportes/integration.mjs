@@ -162,7 +162,9 @@ export function createTransportIntegration({ persistence, fleet, finance }) {
           const id = identity(input.expenseId);
           if (!id) throw new Error('Identificador da despesa obrigatório.');
           if (
-            /^(fuel:|maintenance:|commercial-income:|commercial-cost:|equipment-maintenance:|freight-income:)/.test(id)
+            /^(fuel:|maintenance:|commercial-income:|commercial-cost:|equipment-maintenance:|freight-income:|obligation:|rental:)/.test(
+              id,
+            )
           )
             throw Error('Código reservado a lançamento automático.');
           if (await finance.get(id, { includeDeleted: true }))

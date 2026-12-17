@@ -33,7 +33,34 @@ export function openJournal(dir, name = 'starter-audit.sqlite', readOnly = false
     getRecord: (_, id) => structuredClone(latest.get(id)),
     listRecords: () => structuredClone([...latest.values()]),
     import(rows) {
-      for (const row of rows) if (!latest.has(row.id)) put(row.id, row.payload, { expectedVersion: 0 });
+      for (const row of rows) {
+        const current = latest.get(row.id);
+        if (!current) put(row.id, row.payload, { expectedVersion: 0 });
+        else if (
+          current.payload.result === 'Pendente de verificação' &&
+          row.payload.result !== current.payload.result &&
+          current.payload.assetId === row.payload.assetId &&
+          current.payload.deviceId === row.payload.deviceId &&
+          current.payload.action === row.payload.action &&
+          current.payload.at === row.payload.at
+        )
+          put(row.id, row.payload, { expectedVersion: current.version });
+      }
+    },
+    reconcileInterrupted() {
+      for (const row of latest.values()) {
+        if (row.payload.result === 'Pendente de verificação') {
+          put(
+            row.id,
+            {
+              ...row.payload,
+              result: 'Resultado incerto · operação interrompida; verifique o veículo',
+              finishedAt: new Date().toISOString(),
+            },
+            { expectedVersion: row.version },
+          );
+        }
+      }
     },
     close: () => db.close(),
   };

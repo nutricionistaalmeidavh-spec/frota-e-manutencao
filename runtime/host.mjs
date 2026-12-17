@@ -65,6 +65,7 @@ export async function createStandaloneHost({ dataDir, backupDir = join(dataDir, 
     };
     const journal = openJournal(dataDir);
     journal.import(await cur.listRecords('tracking.starter-log'));
+    journal.reconcileInterrupted();
     const p = { productId: PID, withActor: (actor, fn) => authors.run(actor, fn) };
     for (const n of [
       'putRecord',
@@ -128,9 +129,30 @@ export async function createStandaloneHost({ dataDir, backupDir = join(dataDir, 
             })),
         );
       },
+      validateBackup: (id) =>
+        serial(async () => {
+          safeId(id);
+          const path = join(backupDir, id + '.sqlite');
+          validate(path, m);
+          if ((await readFile(path + '.sha256', 'utf8')).trim() !== (await hash(path)))
+            throw Error('Checksum de backup inválido.');
+          const auditFile = join(backupDir, id + '.journal');
+          if ((await readFile(auditFile + '.sha256', 'utf8')).trim() !== (await hash(auditFile)))
+            throw Error('Checksum de auditoria inválido.');
+          const source = openJournal(backupDir, id + '.journal', true);
+          source.close();
+          return true;
+        }),
       restoreBackup: (id) =>
         serial(async () => {
           safeId(id);
+          if (/^daily-/.test(id)) {
+            const pairedGps = await lstat(join(backupDir, id + '-gps.dump')).catch((e) => {
+              if (e.code !== 'ENOENT') throw e;
+              return null;
+            });
+            if (pairedGps) throw Error('Conjunto com GPS: use a restauração coordenada offline.');
+          }
           const path = join(backupDir, id + '.sqlite');
           if (!(await lstat(path)).isFile()) throw Error('Backup inválido.');
           const temp = join(dataDir, 'restore-' + randomUUID() + '.tmp');
@@ -151,6 +173,7 @@ export async function createStandaloneHost({ dataDir, backupDir = join(dataDir, 
               const source = openJournal(backupDir, id + '.journal', true);
               try {
                 journal.import(source.listRecords());
+                journal.reconcileInterrupted();
               } finally {
                 source.close();
               }

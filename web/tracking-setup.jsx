@@ -176,6 +176,37 @@ export function TrackingSetup({ status, control, auth, busy, run, setNotice }) {
           </p>
         </section>
       )}
+      <details>
+        <summary>Assistente de conectividade externa</summary>
+        <p>
+          Celular: use a rede local ou HTTPS no ingresso 5055. Rastreadores TCP precisam de rota privada até a entrada
+          do protocolo; o túnel HTTP não encaminha TCP de aparelhos comuns.
+        </p>
+        <ol>
+          <li>
+            No roteador, confira o IPv4 WAN. Se começa com 100.64 a 100.127, há indício de CGNAT; endereços privados
+            também indicam NAT anterior. Um IP público não garante porta acessível.
+          </li>
+          <li>
+            Em CGNAT, configure um WireGuard próprio com um encaminhador alcançável pela operadora (VPS opcional). Use
+            IPs privados estáticos para o encaminhador e este servidor.
+          </li>
+          <li>
+            Libere no firewall somente o tráfego da VPN e os protocolos selecionados. Nunca exponha painel, PostgreSQL
+            ou credenciais.
+          </li>
+          <li>
+            Use Diagnosticar GPS e confirme a primeira posição válida do aparelho. Teste de porta local não equivale à
+            comunicação externa.
+          </li>
+        </ol>
+        {diagnosis?.interfaces?.map((i) => (
+          <p key={i.name + i.address}>
+            {i.name} · {i.address} · {i.kind}
+          </p>
+        ))}
+        {diagnosis && <p>Dispositivos habilitados sem primeira posição válida: {diagnosis.pending ?? '—'}</p>}
+      </details>
       <p>
         URL atual: {status.publicUrl || 'não definida'}. Cloudflare opcional: crie um túnel exclusivo com origem HTTP
         127.0.0.1:5055, sem cache ou desafio interativo; use rate limit por IP. Nunca publique o painel.
@@ -212,6 +243,12 @@ export function TrackingSetup({ status, control, auth, busy, run, setNotice }) {
           }}
         >
           Aplicar retenção GPS
+        </button>
+        <button className="secondary" disabled={busy} onClick={() => serviceAction('retention-schedule')}>
+          Agendar retenção semanal
+        </button>
+        <button className="secondary" disabled={busy} onClick={() => serviceAction('retention-disable')}>
+          Desativar retenção agendada
         </button>
       </div>
     </details>

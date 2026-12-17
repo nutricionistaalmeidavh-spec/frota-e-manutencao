@@ -1,3 +1,4 @@
+import { telemetryMetrics } from './telemetry-metrics.js';
 import { writeLocks } from './write-locks.js';
 import { createWatch, signalState, eventBatches } from './watch.js';
 import { hardwareProfile, telemetry, warning, fingerprint, starterProfile, assertParked } from './hardware.js';
@@ -168,7 +169,11 @@ export function createTrackingService({ persistence, fleet, security, api = unav
         const p = r.payload,
           d = byDevice.get(p.deviceId),
           v = byAsset.get(p.assetId),
-          last = pos.get(p.deviceId) ?? null;
+          candidate = pos.get(p.deviceId),
+          last =
+            candidate && candidate.fixTime >= p.linkedAt && (!p.revokedAt || candidate.fixTime <= p.revokedAt)
+              ? candidate
+              : null;
         const { live, parked, lossAt } = signalState(
           byContact.get(p.deviceId) ?? p,
           status.online && !error ? d : null,
@@ -239,6 +244,10 @@ export function createTrackingService({ persistence, fleet, security, api = unav
       for (const key of ['points', 'trips', 'stops', 'events']) result[key].push(...part[key]);
       result.truncated ||= part.truncated;
     }
+    result.points.sort((a, b) => a.fixTime.localeCompare(b.fixTime));
+    result.truncated ||= result.points.length > 10000;
+    if (result.truncated) result.points = result.points.slice(0, 10000);
+    result.telemetry = telemetryMetrics(result.points);
     return result;
   }
   async function segment(deviceId, range) {
@@ -278,6 +287,33 @@ export function createTrackingService({ persistence, fleet, security, api = unav
     };
   }
   const actions = {
+    searchAlerts: (i) => watch.search(i),
+    telemetryReport: async (i) => {
+      const r = await history(i);
+      if (r.truncated) throw Error('Reduza o período para emitir o relatório completo.');
+      return {
+        ...exportCsv(
+          [
+            'veículo',
+            'início',
+            'fim',
+            'condução (min)',
+            'marcha lenta (min)',
+            'estacionado (min)',
+            'indeterminado (min)',
+          ],
+          [
+            [
+              i.assetId,
+              r.range.from,
+              r.range.to,
+              ...['movingMs', 'idleMs', 'parkedMs', 'unknownMs'].map((k) => Math.round(r.telemetry[k] / 6000) / 10),
+            ],
+          ],
+        ),
+        filename: 'telemetria.csv',
+      };
+    },
     acknowledge: async (i, { actor } = {}) => {
       if (!actor?.roles?.includes('admin')) throw Error('Somente administrador.');
       const row = await persistence.getRecord('tracking.alerts', String(i.id));
@@ -432,6 +468,8 @@ export function createTrackingService({ persistence, fleet, security, api = unav
         if (hardware && (await api.devices()).some((d) => d.uniqueId === secret))
           throw Error('IMEI já registrado no Traccar.');
         const identity = hardware ? await fingerprint(secret) : undefined;
+        if (identity && (await links.list()).some((r) => r.payload.active && r.payload.identity === identity))
+          throw Error('IMEI já vinculado a outro veículo. Revogue o vínculo anterior primeiro.');
         const remote =
           old && !hardware && !old.payload.hardware
             ? await api.updateDevice(old.payload.deviceId, { uniqueId: secret, disabled: false, name })
