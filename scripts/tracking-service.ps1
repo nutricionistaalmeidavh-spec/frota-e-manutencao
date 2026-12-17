@@ -1,4 +1,4 @@
-param([ValidateSet('install','start','stop','tunnel','tunnel-stop','backup','restore','retention')][string]$Action='install',[int]$RetentionDays=0,[switch]$ConfirmRetention)
+param([ValidateSet('install','start','stop','tunnel','tunnel-stop','backup','restore','retention','hardware','phones','starterCheck')][string]$Action='install',[int]$RetentionDays=0,[switch]$ConfirmRetention,[long]$DeviceId=0,[string]$Identity="")
 function Sha256([string]$Path) { $h=[Security.Cryptography.SHA256]::Create();$s=[IO.File]::OpenRead([IO.Path]::GetFullPath($Path));try{return ([BitConverter]::ToString($h.ComputeHash($s))).Replace('-','').ToLowerInvariant()}finally{$s.Dispose();$h.Dispose()} }
 $ErrorActionPreference='Stop'
 $principal=[Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
@@ -137,6 +137,66 @@ if($Action -eq 'install'){
  Write-Host '[tracking] Start Traccar service'
  StartTracking
  Write-Host 'Servicos instalados. Abra http://127.0.0.1:8082, crie administrador, desative registro publico e gere token de API.'
+}
+elseif($Action -in @('hardware','phones')){
+ $config=Join-Path $data 'traccar.xml'
+ $original=[IO.File]::ReadAllText($config)
+ $pattern="<entry key='protocols.enable'>osmand(,gt06,teltonika)?</entry>"
+ if($original -notmatch $pattern){throw 'Configuracao personalizada. Revise manualmente.'}
+ $next=$original -replace '(?s)<!-- hardware:start -->.*?<!-- hardware:end -->',''
+ $entry="<entry key='protocols.enable'>osmand</entry>"
+ if($Action -eq 'hardware'){
+  $entry=@"
+<entry key='protocols.enable'>osmand,gt06,teltonika</entry><!-- hardware:start -->
+<entry key='gt06.address'>127.0.0.1</entry>
+<entry key='gt06.port'>5023</entry>
+<entry key='teltonika.address'>127.0.0.1</entry>
+<entry key='teltonika.port'>5027</entry><!-- hardware:end -->
+"@
+ }
+ $next=$next -replace $pattern,$entry
+ $wasRunning=(Get-Service $service -ErrorAction Stop).Status -eq 'Running'
+ StopIfRunning $service
+ try{
+  if($Action -eq 'hardware' -and (Get-NetTCPConnection -State Listen -LocalPort 5023,5027 -ErrorAction SilentlyContinue)){throw 'Porta em uso.'}
+  [IO.File]::WriteAllText($config,$next,(New-Object Text.UTF8Encoding($false)))
+  StartTracking
+  if($Action -eq 'hardware'){
+   $ready=$false
+   for($i=0;$i -lt 45;$i++){
+    $listeners=@(Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -LocalPort 5023,5027 -ErrorAction SilentlyContinue)
+    if(($listeners.LocalPort -contains 5023) -and ($listeners.LocalPort -contains 5027)){$ready=$true;break}
+    Start-Sleep 1
+   }
+   if(!$ready){throw 'Portas GPS indisponiveis.'}
+  }
+ }catch{
+  StopIfRunning $service
+  [IO.File]::WriteAllText($config,$original,(New-Object Text.UTF8Encoding($false)))
+  if($wasRunning){StartTracking}
+  throw
+ }
+}
+elseif($Action -eq 'starterCheck'){
+ # Local commissioning record created by the installer after physical inspection.
+ if($DeviceId -le 0 -or $Identity -notmatch '^[a-f0-9]{64}$'){throw 'Vinculo invalido.'}
+ $profile=Join-Path $data "starter-$DeviceId.json"
+ $approval=[IO.File]::ReadAllText($profile) | ConvertFrom-Json
+ if($approval.profile -cne 'FMB920-starter-only-v1' -or $approval.imeiSha256 -cne $Identity -or $approval.deviceId -ne $DeviceId){throw 'Perfil nao aprovado.'}
+ # Enforce synchronous-only delivery even if the connection drops during the POST.
+ $env:PGPASSWORD=[IO.File]::ReadAllText((Join-Path $data 'pg-app.secret'))
+ try{
+  $sql=@"
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+LOCK TABLE tc_commands_queue IN ACCESS EXCLUSIVE MODE;
+ALTER TABLE tc_commands_queue DROP CONSTRAINT IF EXISTS artisys_live_$DeviceId;
+ALTER TABLE tc_commands_queue ADD CONSTRAINT artisys_live_$DeviceId CHECK (deviceid <> $DeviceId);
+COMMIT;
+"@
+  $sql | & (Join-Path $bin 'postgres\bin\psql.exe') -X -h 127.0.0.1 -p 55432 -U artisys_tracking -d artisys_tracking -v ON_ERROR_STOP=1
+  if($LASTEXITCODE -ne 0){throw 'Fila pendente ou protecao indisponivel.'}
+ }finally{Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue}
 }
 elseif($Action -eq 'start'){Set-Service $pgService -StartupType Automatic;Set-Service $service -StartupType Automatic;StartTracking;$t=Get-Service $tunnelService -ErrorAction SilentlyContinue;if($t -and $t.StartType -ne 'Disabled'){StartIfStopped $tunnelService}}
 elseif($Action -eq 'stop'){StopIfRunning $tunnelService;StopIfRunning $service;StopIfRunning $pgService;Set-Service $service -StartupType Manual;Set-Service $pgService -StartupType Manual;$t=Get-Service $tunnelService -ErrorAction SilentlyContinue;if($t -and $t.StartType -ne 'Disabled'){Set-Service $tunnelService -StartupType Manual}}

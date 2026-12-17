@@ -7,7 +7,7 @@ Referência: código da main consultado na revisão documental de 04/12/2026. Es
 | Produto | fleet-maintenance |
 | Banco operacional | artisys-frota-manutencao.sqlite |
 | Migrations obrigatórias | frota/001-initial.sql + manutencao/001-initial.sql |
-| Contrato | 31 telas / 79 ações em qa/product-contract.json |
+| Contrato | 31 telas / 82 ações em qa/product-contract.json |
 | Core | Local-first, nenhuma dependência paga obrigatória |
 | Distribuição | Windows x64, Electron/NSIS; acesso móvel LAN e GPS opcionais |
 

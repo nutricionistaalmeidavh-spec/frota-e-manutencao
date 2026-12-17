@@ -18,7 +18,7 @@ Gestão de veículos, manutenção preventiva e corretiva, fretes, equipamentos 
 | Campo | Checklists, relatos, horas, fotos e assinaturas; fila offline limitada a checklists e relatos |
 | Financeiro | Contas a pagar/receber, baixas parciais, custos por veículo, margens e indicadores |
 | Documentos | Central de relatórios, favoritos, PDF/CSV/XLSX, importação CSV/XLSX e dossiê 360° na ficha do veículo |
-| Rastreamento | Traccar opcional, celular vinculado por QR, posições, histórico, cercas e mapa offline |
+| Rastreamento | Traccar opcional, celular por QR ou GT06 e Teltonika por IMEI, vigilância, posições, histórico, cercas e mapa offline |
 | Administração | Usuários, permissões, auditoria, identidade da empresa, backup/restauração e atualização |
 
 O contrato automatizado está em [qa/product-contract.json](qa/product-contract.json); veja a [matriz funcional](docs/FUNCTIONALITY_MATRIX.md) para os identificadores das telas e ações. Recursos comerciais não substituem emissão fiscal nem homologações externas.

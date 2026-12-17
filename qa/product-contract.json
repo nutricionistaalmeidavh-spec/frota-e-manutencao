@@ -169,6 +169,9 @@
       "save"
     ],
     "tracking": [
+      "guard",
+      "starterLog",
+      "starter",
       "link",
       "revoke",
       "history",
