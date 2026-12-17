@@ -1,4 +1,5 @@
-import {app,BrowserWindow,ipcMain} from 'electron';
+import {supervise} from '../runtime/supervisor.mjs';
+import {app,BrowserWindow,ipcMain,Tray,Menu,Notification} from 'electron';
 import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createStandaloneHost} from '../runtime/host.mjs';
@@ -10,17 +11,30 @@ const here=dirname(fileURLToPath(import.meta.url));
 let host;
 let window;
 let mobileController;
-app.whenReady().then(async()=>{
+let tray,stopping=false,stopSupervisor
+function show(){
+ if(window&&!window.isDestroyed()){window.restore();window.show();window.focus()}
+}
+if(!app.requestSingleInstanceLock())app.quit()
+else app.whenReady().then(async()=>{
   const dataDir=join(app.getPath('userData'),'data');
   const tracking=createDesktopTracking({dataDir,resourceDir:app.isPackaged?join(process.resourcesPath,'tracking'):join(here,'../vendor/tracking')});
-  host=await createStandaloneHost({dataDir,trackingApi:tracking.api});
+  const backupDir=process.env.ARTISYS_FROTA_BACKUP_DIR||join(dataDir,'backups')
+  host=await createStandaloneHost({dataDir,backupDir,trackingApi:tracking.api});
+  let lastNotice=0
+  stopSupervisor=supervise(host,backupDir,body=>{
+   if(Date.now()-lastNotice>300000&&Notification.isSupported()){
+    lastNotice=Date.now()
+    new Notification({title:'ArtiSys Frota',body}).show()
+   }
+  })
   mobileController=createMobileAccess({dataDir:join(app.getPath('userData'),'data'),distDir:join(here,'../dist'),backend:host.backend});
   const requireDesktopSession=async(auth)=>{if(!auth?.sessionId||!auth?.token)throw Error('Entre no Windows para liberar o celular.');const session=await host.backend.validate(auth);if(!session?.user?.roles?.includes('admin'))throw Error('Somente administradores podem ativar acesso pelo celular.')};
   ipcMain.handle('artisys:tracking:configure',async(_e,{auth,input})=>{await requireDesktopSession(auth);return tracking.configure(input)});
   ipcMain.handle('artisys:tracking:service',async(_e,{auth,action})=>{await requireDesktopSession(auth);return tracking.serviceControl(action)});
-  ipcMain.handle('artisys:tracking:panel',async(_e,{auth})=>{await requireDesktopSession(auth);return tracking.openPanel()});
+
   for(const name of ['status','start','newCode','stop'])ipcMain.handle('artisys:mobile:'+name,async(_event,{auth})=>{await requireDesktopSession(auth);return mobileController[name]()});
-  for(const n of ['describe','authState','bootstrap','login','validate','logout','load','action'])
+  for(const n of ['describe','authState','bootstrap','recover','login','validate','logout','load','action'])
     ipcMain.handle(`artisys:${n}`,(_e,p)=>host.backend[n](p));
   window=new BrowserWindow({width:1440,height:900,minWidth:1024,minHeight:680,show:false,webPreferences:{preload:join(here,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
   await registerUpdater({
@@ -29,12 +43,29 @@ app.whenReady().then(async()=>{
       if(!host) throw new Error('Banco de dados indisponivel');
       await mobileController?.stop();
       await host.recovery.createBackup({id:'before-update-'+Date.now()});
-      await host.close();
-      host=null;
+      // Keep the connection usable if UAC is cancelled. Shutdown owns close().
     }
   });
+  if(process.platform==='win32'){
+   const icon=await app.getFileIcon(process.execPath,{size:'small'})
+   tray=new Tray(icon)
+   tray.setToolTip('ArtiSys Frota · monitoramento ativo')
+   tray.setContextMenu(Menu.buildFromTemplate([{label:'Abrir Frota',click:show},{label:'Encerrar monitoramento e sair',click:()=>app.quit()}]))
+   tray.on('double-click',show)
+   window.on('close',e=>{if(!stopping){e.preventDefault();window.hide()}})
+   app.on('before-quit-for-update',()=>{stopping=true})
+  }
+  window.once('ready-to-show',show)
   await window.loadFile(join(here,'../dist/index.html'));
-  window.once('ready-to-show',()=>window.show());
 });
 app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit()});
-app.on('before-quit',()=>{void mobileController?.stop();void host?.close?.()});
+app.on('second-instance',show)
+app.on('before-quit',e=>{
+ if(stopping)return
+ stopping=true
+ stopSupervisor?.()
+ if(host){
+  e.preventDefault()
+  Promise.allSettled([mobileController?.stop(),host.close()]).then(()=>app.quit())
+ }
+})

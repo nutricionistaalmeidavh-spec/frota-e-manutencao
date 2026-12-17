@@ -1,4 +1,4 @@
-param([ValidateSet('install','start','stop','tunnel','tunnel-stop','backup','restore','retention','hardware','phones','starterCheck')][string]$Action='install',[int]$RetentionDays=0,[switch]$ConfirmRetention,[long]$DeviceId=0,[string]$Identity="")
+param([ValidateSet('install','start','stop','tunnel','tunnel-stop','backup','restore','retention','hardware','phones')][string]$Action='install',[int]$RetentionDays=0,[switch]$ConfirmRetention)
 function Sha256([string]$Path) { $h=[Security.Cryptography.SHA256]::Create();$s=[IO.File]::OpenRead([IO.Path]::GetFullPath($Path));try{return ([BitConverter]::ToString($h.ComputeHash($s))).Replace('-','').ToLowerInvariant()}finally{$s.Dispose();$h.Dispose()} }
 $ErrorActionPreference='Stop'
 $principal=[Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
@@ -40,13 +40,77 @@ function ServiceXml($id,$exe,$arguments,$working) {
 function StopIfRunning($name) { $s=Get-Service $name -ErrorAction SilentlyContinue;if($s -and $s.Status -ne 'Stopped'){Stop-Service $name -Force -ErrorAction Stop;$s.WaitForStatus('Stopped',[TimeSpan]::FromSeconds(40))} }
 function StartIfStopped($name) { $s=Get-Service $name -ErrorAction Stop;if($s.Status -ne 'Running'){Start-Service $name;$s.WaitForStatus('Running',[TimeSpan]::FromSeconds(40))} }
 function StartTracking {StartIfStopped $pgService;StartIfStopped $service}
-function Invoke-ProtocolSql([string]$statement) {
- $env:PGPASSWORD=[IO.File]::ReadAllText((Join-Path $data 'pg-app.secret'))
- try {
-  $result=$statement | & (Join-Path $bin 'postgres\bin\psql.exe') -X -qAt -h 127.0.0.1 -p 55432 -U artisys_tracking -d artisys_tracking -v ON_ERROR_STOP=1
-  if($LASTEXITCODE -ne 0){throw 'Falha ao configurar os protocolos do Traccar.'}
-  return $result
- }finally{Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue}
+$api='http://127.0.0.1:8082/api'
+$adminFile=Join-Path $data 'api-admin.xml'
+function WaitApi {
+ for($i=0;$i -lt 70;$i++){
+  try{
+   $null=Invoke-RestMethod "$api/server" -TimeoutSec 2 -MaximumRedirection 0
+   return
+  }catch{Start-Sleep 1}
+ }
+ throw 'API GPS indisponivel'
+}
+function LoginGps($credential){
+ $body=@{email=$credential.UserName;password=$credential.GetNetworkCredential().Password}
+ $null=Invoke-RestMethod "$api/session" -Method Post -Body $body -SessionVariable session -MaximumRedirection 0
+ return $session
+}
+function ProvisionGps {
+ WaitApi
+ $password=RandomSecret
+ $email='admin-'+(RandomSecret)+'@localhost.invalid'
+ $admin=New-Object System.Management.Automation.PSCredential($email,(ConvertTo-SecureString $password -AsPlainText -Force))
+ $admin | Export-Clixml -Path $adminFile
+ $body=@{email=$email;name='ArtiSys local';password=$password}|ConvertTo-Json
+ $user=Invoke-RestMethod "$api/users" -Method Post -ContentType 'application/json' -Body $body -MaximumRedirection 0
+ if(!$user.administrator){throw 'A primeira conta nao recebeu administracao.'}
+ $session=LoginGps $admin
+ $server=Invoke-RestMethod "$api/server" -WebSession $session
+ $server.registration=$false
+ $server.limitCommands=$true
+ $null=Invoke-RestMethod "$api/server" -WebSession $session -Method Put -ContentType 'application/json' -Body ($server|ConvertTo-Json -Depth 12)
+ $password=RandomSecret
+ $email='fleet-'+(RandomSecret)+'@localhost.invalid'
+ $body=@{email=$email;name='Frota';password=$password;limitCommands=$true;administrator=$false;deviceLimit=-1}|ConvertTo-Json
+ $account=Invoke-RestMethod "$api/users" -WebSession $session -Method Post -ContentType 'application/json' -Body $body
+ if($account.administrator -or !$account.limitCommands){throw 'Permissoes GPS incorretas'}
+ $credential=New-Object System.Management.Automation.PSCredential($email,(ConvertTo-SecureString $password -AsPlainText -Force))
+ $credential | Export-Clixml -Path (Join-Path $data 'api-fleet.xml')
+ $session=LoginGps $credential
+ $token=Invoke-RestMethod "$api/session/token" -WebSession $session -Method Post -Body @{expiration=[DateTime]::UtcNow.AddYears(1).ToString('yyyy-MM-ddTHH:mm:ssZ')}
+ $safe=ConvertFrom-SecureString (ConvertTo-SecureString $token -AsPlainText -Force)
+ [IO.File]::WriteAllText((Join-Path $env:LOCALAPPDATA 'ArtiSys-GPS.dpapi'),$safe)
+}
+function SetProtocols([bool]$hardware){
+ StartTracking
+ WaitApi
+ if(Test-Path $adminFile){$credential=Import-Clixml $adminFile}
+ else{$credential=Get-Credential -Message 'Administrador local do Traccar existente'}
+ $session=LoginGps $credential
+ $rows=@((Invoke-RestMethod "$api/protocols" -WebSession $session) | Where-Object {$_.protocol -in @('gt06','teltonika')})
+ if($rows.Count -ne 2){throw 'Protocolos GT06 e Teltonika indisponiveis'}
+ $ports=@{gt06=5023;teltonika=5027}
+ $transport=if($hardware){'TCP'}else{'DISABLED'}
+ try{
+  foreach($row in $rows){
+   $body=@{port=$ports[$row.protocol];transport=$transport}|ConvertTo-Json
+   $null=Invoke-RestMethod "$api/protocols/$($row.id)" -Method Put -WebSession $session -ContentType 'application/json' -Body $body
+  }
+  for($i=0;$i -lt 15;$i++){
+   $listeners=@(Get-NetTCPConnection -State Listen -LocalPort 5023,5027 -ErrorAction SilentlyContinue)
+   if($listeners | Where-Object {$_.LocalAddress -notin @('127.0.0.1','::1')}){throw 'Interface inesperada'}
+   if($hardware -and ($listeners.LocalPort -contains 5023) -and ($listeners.LocalPort -contains 5027)){return}
+   if(!$hardware -and !$listeners.Count){return}
+   Start-Sleep 1
+  }
+  throw 'Falha ao verificar as portas'
+ }catch{
+  foreach($row in $rows){
+   $null=Invoke-RestMethod "$api/protocols/$($row.id)" -Method Put -WebSession $session -ContentType 'application/json' -Body ($row|ConvertTo-Json)
+  }
+  throw
+ }
 }
 if($Action -eq 'install'){
  if((Get-Service $service -ErrorAction SilentlyContinue) -or (Get-Service $pgService -ErrorAction SilentlyContinue)){throw 'Servicos existentes. Use Iniciar. Nao substituimos dados nem configuracoes automaticamente.'}
@@ -117,6 +181,10 @@ if($Action -eq 'install'){
 <entry key='database.maxPoolSize'>10</entry>
 <entry key='database.saveOriginal'>false</entry>
 <entry key='protocols.enable'>osmand</entry>
+<entry key='gt06.address'>127.0.0.1</entry>
+<entry key='gt06.port'>5023</entry>
+<entry key='teltonika.address'>127.0.0.1</entry>
+<entry key='teltonika.port'>5027</entry>
 <entry key='osmand.address'>127.0.0.1</entry>
 <entry key='osmand.port'>5055</entry>
 <entry key='web.address'>127.0.0.1</entry>
@@ -145,86 +213,22 @@ if($Action -eq 'install'){
  Run (Join-Path $bin 'tracking.exe') @('install')
  Write-Host '[tracking] Start Traccar service'
  StartTracking
- Write-Host 'Servicos instalados. Abra http://127.0.0.1:8082, crie administrador, desative registro publico e gere token de API.'
+ ProvisionGps
+ Copy-Item $PSCommandPath (Join-Path $bin 'tracking-service.ps1') -Force
+ $job=New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument ('-NoProfile -ExecutionPolicy Bypass -File "'+(Join-Path $bin 'tracking-service.ps1')+'" -Action backup')
+ $null=Register-ScheduledTask -TaskName 'ArtiSysTrackingBackup' -Action $job -Trigger (New-ScheduledTaskTrigger -Daily -At 3am) -User SYSTEM -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable) -Force
+ Write-Host 'GPS configurado.'
 }
 elseif($Action -in @('hardware','phones')){
  $config=Join-Path $data 'traccar.xml'
  $original=[IO.File]::ReadAllText($config)
- $pattern="<entry key='protocols.enable'>osmand(,gt06,teltonika)?</entry>"
- if($original -notmatch $pattern){throw 'Configuracao personalizada. Revise manualmente.'}
- $next=$original -replace '(?s)<!-- hardware:start -->.*?<!-- hardware:end -->',''
- # Keep loopback bindings even in mobile mode, including after a database restore.
- $enabled='osmand'
- $transport='DISABLED'
- if($Action -eq 'hardware'){$enabled='osmand,gt06,teltonika';$transport='TCP'}
- $entry=@"
-<entry key='protocols.enable'>$enabled</entry><!-- hardware:start -->
-<entry key='gt06.address'>127.0.0.1</entry>
-<entry key='gt06.port'>5023</entry>
-<entry key='teltonika.address'>127.0.0.1</entry>
-<entry key='teltonika.port'>5027</entry><!-- hardware:end -->
-"@
- $next=$next -replace $pattern,$entry
- $wasRunning=(Get-Service $service -ErrorAction Stop).Status -eq 'Running'
- $changed=$false
- StopIfRunning $service
- try{
-  StartIfStopped $pgService
-  if(Get-NetTCPConnection -State Listen -LocalPort 5023,5027 -ErrorAction SilentlyContinue){throw 'Porta em uso.'}
-  # Traccar 6.18 seeds tc_protocols from XML only on first startup.
-  $rows=@(Invoke-ProtocolSql "SELECT protocol,port,transport FROM tc_protocols WHERE protocol IN ('gt06','teltonika');")
-  if($rows.Count -ne 2){throw 'Inicialize o Traccar primeiro.'}
-  $rollback='BEGIN;'
-  foreach($row in $rows){
-   if(!($row -cmatch '^(gt06|teltonika)\|([0-9]{1,5})\|(TCP|DISABLED)$')){throw 'Configuracao personalizada. Revise manualmente.'}
-   $rollback+="UPDATE tc_protocols SET port=$($Matches[2]), transport='$($Matches[3])' WHERE protocol='$($Matches[1])';"
-  }
-  $rollback+='COMMIT;'
-  [IO.File]::WriteAllText($config,$next,(New-Object Text.UTF8Encoding($false)))
-  Invoke-ProtocolSql "UPDATE tc_protocols SET transport='$transport', port=CASE protocol WHEN 'gt06' THEN 5023 ELSE 5027 END WHERE protocol IN ('gt06','teltonika');"
-  $changed=$true
-  StartTracking
-  $ready=$false
-  for($i=0;$i -lt 60;$i++){
-   $listeners=@(Get-NetTCPConnection -State Listen -LocalPort 5055,8082,5023,5027 -ErrorAction SilentlyContinue)
-   if($listeners | Where-Object {$_.LocalAddress -notin @('127.0.0.1','::1')}){throw 'Interface de rede inesperada.'}
-   $ports=@($listeners | ForEach-Object {$_.LocalPort})
-   if(($ports -contains 5055) -and ($ports -contains 8082)){
-    if($Action -eq 'hardware'){$ready=($ports -contains 5023) -and ($ports -contains 5027)}
-    else{$ready=($ports -notcontains 5023) -and ($ports -notcontains 5027)}
-    if($ready){break}
-   }
-   Start-Sleep 1
-  }
-  if(!$ready){throw 'Portas GPS indisponiveis.'}
- }catch{
+ if($original -notmatch "key='gt06.address'>127\.0\.0\.1<" -or $original -notmatch "key='teltonika.address'>127\.0\.0\.1<"){
+  $original=$original.Replace('</properties>',"<entry key='gt06.address'>127.0.0.1</entry><entry key='teltonika.address'>127.0.0.1</entry></properties>")
   StopIfRunning $service
-  if($changed){Invoke-ProtocolSql $rollback}
-  [IO.File]::WriteAllText($config,$original,(New-Object Text.UTF8Encoding($false)))
-  if($wasRunning){StartTracking}
-  throw
+  [IO.File]::WriteAllText($config,$original)
  }
-}
-elseif($Action -eq 'starterCheck'){
- # Local commissioning record created by the installer after physical inspection.
- if($DeviceId -le 0 -or $Identity -notmatch '^[a-f0-9]{64}$'){throw 'Vinculo invalido.'}
- $profile=Join-Path $data "starter-$DeviceId.json"
- $approval=[IO.File]::ReadAllText($profile) | ConvertFrom-Json
- if($approval.profile -cne 'FMB920-starter-only-v1' -or $approval.imeiSha256 -cne $Identity -or $approval.deviceId -ne $DeviceId){throw 'Perfil nao aprovado.'}
- # Enforce synchronous-only delivery even if the connection drops during the POST.
- $env:PGPASSWORD=[IO.File]::ReadAllText((Join-Path $data 'pg-app.secret'))
- try{
-  $sql=@"
-BEGIN;
-SET LOCAL lock_timeout = '3s';
-LOCK TABLE tc_commands_queue IN ACCESS EXCLUSIVE MODE;
-ALTER TABLE tc_commands_queue DROP CONSTRAINT IF EXISTS artisys_live_$DeviceId;
-ALTER TABLE tc_commands_queue ADD CONSTRAINT artisys_live_$DeviceId CHECK (deviceid <> $DeviceId);
-COMMIT;
-"@
-  $sql | & (Join-Path $bin 'postgres\bin\psql.exe') -X -h 127.0.0.1 -p 55432 -U artisys_tracking -d artisys_tracking -v ON_ERROR_STOP=1
-  if($LASTEXITCODE -ne 0){throw 'Fila pendente ou protecao indisponivel.'}
- }finally{Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue}
+ SetProtocols ($Action -eq 'hardware')
+ [IO.File]::WriteAllText((Join-Path $data 'protocol-mode.txt'),$Action)
 }
 elseif($Action -eq 'start'){Set-Service $pgService -StartupType Automatic;Set-Service $service -StartupType Automatic;StartTracking;$t=Get-Service $tunnelService -ErrorAction SilentlyContinue;if($t -and $t.StartType -ne 'Disabled'){StartIfStopped $tunnelService}}
 elseif($Action -eq 'stop'){StopIfRunning $tunnelService;StopIfRunning $service;StopIfRunning $pgService;Set-Service $service -StartupType Manual;Set-Service $pgService -StartupType Manual;$t=Get-Service $tunnelService -ErrorAction SilentlyContinue;if($t -and $t.StartType -ne 'Disabled'){Set-Service $tunnelService -StartupType Manual}}
@@ -247,6 +251,10 @@ elseif($Action -eq 'backup'){
  $path=Join-Path $data ('backups\tracking-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'.dump')
  $env:PGPASSWORD=[IO.File]::ReadAllText((Join-Path $data 'pg-app.secret'))
  try{Run (Join-Path $bin 'postgres\bin\pg_dump.exe') @('-h','127.0.0.1','-p','55432','-U','artisys_tracking','-Fc','-f',$path,'artisys_tracking')}finally{Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue}
+ Run (Join-Path $bin 'postgres\bin\pg_restore.exe') @('--list',$path) | Out-Null
+ (Sha256 $path) | Set-Content "$path.sha256" -Encoding ASCII
+ $external=[Environment]::GetEnvironmentVariable('ARTISYS_FROTA_BACKUP_DIR','Machine')
+ if($external){Copy-Item -LiteralPath $path,"$path.sha256" -Destination $external -ErrorAction Stop}
  Write-Host "Backup de telemetria: $path"
 }
 elseif($Action -eq 'restore'){
@@ -255,6 +263,10 @@ elseif($Action -eq 'restore'){
  $path=Join-Path (Join-Path $data 'backups') $file
  if(!(Test-Path $path)){throw 'Backup nao encontrado.'}
  if((Read-Host 'Digite RESTAURAR para substituir a telemetria atual') -ne 'RESTAURAR'){throw 'Cancelado'}
+ if((Test-Path "$path.sha256") -and (Sha256 $path) -ne (Get-Content "$path.sha256")){throw 'Hash de telemetria invalido'}
+ $hardware=[bool](Get-NetTCPConnection -State Listen -LocalPort 5023 -ErrorAction SilentlyContinue)
+ $mode=Join-Path $data 'protocol-mode.txt'
+ if(Test-Path $mode){$hardware=(Get-Content $mode) -eq 'hardware'}
  & $PSCommandPath -Action backup
  StopIfRunning $tunnelService;StopIfRunning $service
  $env:PGPASSWORD=[IO.File]::ReadAllText((Join-Path $data 'pg-app.secret'))

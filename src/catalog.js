@@ -16,6 +16,10 @@ export function createFleetRepositories(p){
  async function fuelMax(){
   const max=new Map();
   for(const {payload:f} of await fuelings.list())max.set(f.assetId,Math.max(max.get(f.assetId)??0,Number(f.odometer)||0));
+  for(const {payload:t} of await p.listRecords('freight.orders')){
+   if(t.status==='completed'&&Number.isFinite(t.odometerEnd))
+    max.set(t.vehicleAssetId,Math.max(max.get(t.vehicleAssetId)??0,t.odometerEnd));
+  }
   return max;
  }
  const vehicles=Object.freeze({...rawVehicles,

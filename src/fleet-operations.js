@@ -111,8 +111,19 @@ export function createOperationalServices({fleet,finance,orders,inventory,assert
    }
   }},
   fuelings:{kind:'table-form',load:async()=>({rows:await fleet.fuelings.list()}),actions:{
+   correct:async({id,odometer,expectedVersion,reason},{actor}={})=>{
+    if(!actor?.roles.includes('admin'))throw Error('Somente administrador.')
+    const row=await fleet.fuelings.get(id)
+    if(!row||row.version!==expectedVersion)throw Error('Recarregue o abastecimento.')
+    if(!Number.isFinite(odometer)||odometer<0||!String(reason??'').trim())throw Error('Informe km e justificativa.')
+    return fleet.fuelings.save({...row.payload,odometer,correction:{
+      previous:row.payload.odometer,reason:String(reason).trim(),by:actor.username,at:new Date().toISOString()
+    }},{expectedVersion})
+   },
    create:async input=>{
-    await assertVehicle(input.assetId);
+    const vehicle=await assertVehicle(input.assetId)
+    if(input.odometer>Number(vehicle.payload.odometer??0)+50000&&vehicle.payload.odometer>0&&!input.confirmJump)
+     fail('Salto superior a 50.000 km. Confira a leitura e confirme o salto.')
     if(input.supplierPartyId&&!await fleet.suppliers.get(input.supplierPartyId))fail('Fornecedor não encontrado.');
     if(input.driverPartyId&&!await fleet.drivers.get(input.driverPartyId))fail('Motorista não encontrado.');
     const fuel=createFleetFueling({...input,historical:false,originalTotalMinor:null});

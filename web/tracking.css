@@ -20,3 +20,5 @@
 .tracking-workspace .watch-warning{background:#fff1e7;color:#852805;border:1px solid #f3b392;border-radius:8px;padding:10px 14px;margin:6px 8px 6px 0;text-align:left;cursor:pointer}
 .tracking-workspace .tracking-settings summary{cursor:pointer;font-weight:600}
 .tracking-workspace .tracking-settings details,.tracking-workspace .tracking-settings form{margin:12px 0}
+.tracking-workspace td:first-child button,.tracking-workspace .watch-warning strong{white-space:nowrap;word-break:normal}
+.tracking-workspace .table-scroll{overflow-x:auto;max-width:100%}

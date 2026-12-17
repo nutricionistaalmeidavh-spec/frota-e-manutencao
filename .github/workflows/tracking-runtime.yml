@@ -54,7 +54,11 @@ jobs:
           & vendor/tracking/tracking-service.ps1 -Action install
       - name: Smoke test local API and one simulated device
         timeout-minutes: 3
-        run: node tooling/qa-tracking-real.mjs --smoke
+        shell: powershell
+        run: |
+          $secret=ConvertTo-SecureString ([IO.File]::ReadAllText((Join-Path $env:LOCALAPPDATA 'ArtiSys-GPS.dpapi')))
+          $env:GPS_TEST_TOKEN=(New-Object Net.NetworkCredential('', $secret)).Password
+          node tooling/qa-tracking-real.mjs --smoke
       - name: Verify loopback listeners and backup
         timeout-minutes: 2
         shell: powershell

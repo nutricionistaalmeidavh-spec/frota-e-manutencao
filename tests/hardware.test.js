@@ -51,7 +51,9 @@ test('IMEI, protocolos e duplicidade, sem identificador exposto',async()=>{
   assert.ok(ps.includes(name+".port'>"+port+"<"))
   assert.ok(ps.includes(name+".address'>127.0.0.1<"))
  }
- assert.match(ps,/ADD CONSTRAINT artisys_live_/)
+ assert.match(ps,/api\/protocols\//)
+ assert.doesNotMatch(ps,/UPDATE tc_protocols|ALTER TABLE tc_commands_queue/)
+ assert.match(ps,/limitCommands=\$true/)
 })
 test('vigilância, ignição, tensão e perda de sinal',async()=>{
  const {a,screen,pos,list}=await setup()

@@ -13,11 +13,11 @@ export function validateTrackingConfig(input={}){
  return {apiUrl,token,publicUrl};
 }
 export function createTraccarClient({getConfig,fetchImpl=fetch,configure,serviceControl,approveStarter}){
- async function request(path,{method='GET',body,params}={}){
+ async function request(path,{method='GET',body,params,timeout=12000}={}){
   const c=validateTrackingConfig(await getConfig());
   const url=new URL(c.apiUrl+path);
   for(const [k,v] of Object.entries(params??{}))for(const item of Array.isArray(v)?v:[v])if(item!=null)url.searchParams.append(k,String(item));
-  let result;try{result=await fetchImpl(url,{method,redirect:'error',signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+c.token,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})})}catch{throw Error('Servidor Traccar indisponível. Confira o serviço local.')}
+  let result;try{result=await fetchImpl(url,{method,redirect:'error',signal:AbortSignal.timeout(timeout),headers:{Authorization:'Bearer '+c.token,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})})}catch{throw Error('Servidor Traccar indisponível. Confira o serviço local.')}
   if(!result.ok)throw Error('Traccar recusou a operação (HTTP '+result.status+').');
   if(path==='/commands/send'&&result.status!==200)throw Error('Entrega imediata não confirmada.');
   if(result.status===204)return null;const text=await result.text();return text.trim()?JSON.parse(text):null;
@@ -26,6 +26,10 @@ export function createTraccarClient({getConfig,fetchImpl=fetch,configure,service
  const report=(kind,deviceId,range)=>request('/reports/'+kind,{params:{deviceId:id(deviceId),from:range.from,to:range.to}});
  const tickets=new WeakMap()
  return Object.freeze({
+  async checkAccess(){
+   const user=await request('/session')
+   if(!user||user.administrator!==false||user.limitCommands!==true)throw Error('Use uma conta GPS sem administração e com comandos limitados.')
+  },
   async prepareStarter({deviceId,identity,mode}){
    const type=mode==='inhibit'?'engineStop':mode==='release'?'engineResume':null
    if(!type||!approveStarter)throw Error('Aprovação local obrigatória.')
@@ -43,10 +47,31 @@ export function createTraccarClient({getConfig,fetchImpl=fetch,configure,service
    tickets.delete(ticket)
    if(!item||Date.now()>=item.expires)throw Error('Autorização expirada.')
    const {deviceId,type}=item
-   const r=await request('/commands/send',{method:'POST',body:{deviceId,type,textChannel:false,attributes:{}}})
+   const from=new Date().toISOString()
+   const r=await request('/commands/send',{method:'POST',body:{deviceId,type,textChannel:false,attributes:{noQueue:true}}})
    if(r?.deviceId!==deviceId||r.type!==type)throw Error('Resposta inesperada do Traccar.')
+   const deadline=Date.now()+25000
+   let accepted=false
+   while(Date.now()<deadline){
+    await new Promise(resolve=>setTimeout(resolve,1000))
+    const events=await request('/reports/events',{params:{deviceId,type:'commandResult',from,to:new Date().toISOString()},
+     timeout:Math.max(1,deadline-Date.now())})
+    for(const event of events){
+     if(event.deviceId!==deviceId||event.type!=='commandResult'||Date.parse(event.eventTime)<Date.parse(from))continue
+     const message=String(event.attributes?.result??'')
+     if(/IGNORED|ERROR|FAIL|DENIED/i.test(message))return {result:'Recusado pelo equipamento'}
+     if(!r.id||event.attributes?.commandId!==r.id)continue
+     if(/DOUT1:(?:ON|OFF|1|0)\b/i.test(message))accepted=true
+    }
+    if(accepted){
+     const points=await request('/positions',{params:{deviceId},timeout:Math.max(1,deadline-Date.now())})
+     if(points.some(p=>p.deviceId===deviceId&&Date.parse(p.serverTime)>Date.parse(from)&&
+       p.attributes?.output1===(type==='engineStop')))return {result:'Saída confirmada'}
+    }
+   }
+   return {result:accepted?'Aceito · saída não confirmada':'Sem resposta correlacionada'}
   },
-  async status(){const c=await getConfig();const service=await serviceControl?.('status').catch(()=>null);if(!c?.token)return{configured:false,online:false,service,publicUrl:c?.publicUrl??''};try{await request('/devices');return{configured:true,online:true,service,publicUrl:c.publicUrl??''}}catch{return{configured:true,online:false,service,publicUrl:c.publicUrl??''}}},
+  async status({includeDevices=false}={}){const c=await getConfig();const service=await serviceControl?.('status').catch(()=>null);if(!c?.token)return{configured:false,online:false,service,publicUrl:c?.publicUrl??''};try{const devices=await request('/devices');return{...(includeDevices?{devices}:{}),configured:true,online:true,service,publicUrl:c.publicUrl??''}}catch{return{configured:true,online:false,service,publicUrl:c.publicUrl??''}}},
   async configure(input){if(!configure)throw Error('Configuração disponível somente no desktop.');const c=validateTrackingConfig(input);await configure(c);return this.status()},
   control:async action=>{if(!['start','stop','status'].includes(action)||!serviceControl)throw Error('Gerenciamento disponível somente no Windows.');return serviceControl(action)},
   devices:()=>request('/devices'),
@@ -57,6 +82,8 @@ export function createTraccarClient({getConfig,fetchImpl=fetch,configure,service
   trips:(deviceId,range)=>report('trips',deviceId,range),
   stops:(deviceId,range)=>report('stops',deviceId,range),
   events:(deviceId,range)=>request('/reports/events',{params:{deviceId:id(deviceId),from:range.from,to:range.to,type:['geofenceEnter','geofenceExit']}}),
+  watchEvents:(deviceIds,range)=>request('/reports/events',{params:{deviceId:deviceIds.map(id),...range,
+   type:['alarm','deviceOffline','ignitionOn','deviceMoving','geofenceEnter','geofenceExit']}}),
   recentEvents:(deviceIds,range)=>request('/reports/events',{params:{deviceId:deviceIds.map(id),from:range.from,to:range.to,type:['geofenceEnter','geofenceExit']}}),
   geofences:()=>request('/geofences'),
   createGeofence:body=>request('/geofences',{method:'POST',body}),

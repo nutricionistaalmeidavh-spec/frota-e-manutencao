@@ -12,7 +12,7 @@ let rememberedMap=null;
 const shortAddress=a=>a?String(a).split(',').map(x=>x.trim()).filter(x=>x&&!/^(BR|Brasil|Brazil)$/i.test(x)).slice(0,3).join(', '):null;
 const fmtTime=x=>x?new Date(x).toLocaleString('pt-BR'):'—';
 const fmtDuration=ms=>{const m=Math.round((ms??0)/60000);return Math.floor(m/60)+'h '+(m%60)+'min'};
-const states={moving:'Em movimento',stopped:'Parado',offline:'Sem sinal recente',unavailable:'Servidor indisponível',missing:'Dispositivo ausente',revoked:'Revogado'};
+const states={moving:'Em movimento',stopped:'Estacionado',offline:'Sem sinal recente',unavailable:'Servidor indisponível',missing:'Dispositivo ausente',revoked:'Revogado'};
 const noPoints=[],noAreas=[];
 const download=(r)=>{const url=URL.createObjectURL(new Blob(['\uFEFF',r.content],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download=r.filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 function toLocal(d){return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}
@@ -51,9 +51,9 @@ export function TrackingWorkspace({backend,auth,initial}){
  <div className="section-header"><div><h2>Localização da frota</h2><p>Atualização a cada 5 segundos. O GPS não altera o hodômetro registrado.</p></div><span className={'tracking-status '+(status.online?'online':'')}>{status.online?'Servidor conectado':status.configured?'Servidor indisponível':'Rastreamento não configurado'}</span></div>
  {error&&<div className="notice notice-error" role="alert">{error}</div>}{data?.error&&<p role="status">{data.error}</p>}{notice&&<div className="notice notice-success" role="status">{notice}</div>}
  {admin&&control&&<details className="tracking-settings" open={!status.configured?true:undefined}><summary>Configuração do rastreamento</summary><p>Instalação opcional. O banco operacional permanece local e o Traccar roda em serviço separado.</p>
- <div className="tracking-actions"><button className="secondary" disabled={busy} onClick={()=>serviceAction('install')}>Instalar serviços GPS</button><button className="secondary" disabled={busy} onClick={()=>serviceAction('start')}>Iniciar serviços</button><button className="secondary" disabled={busy} onClick={()=>{if(confirm('Interromper o recebimento de GPS?'))serviceAction('stop')}}>Parar serviços</button><button className="secondary" disabled={busy} onClick={()=>run(()=>control.panel(auth),{reload:false})}>Abrir painel Traccar local</button></div>
+ <div className="tracking-actions"><button className="secondary" disabled={busy} onClick={()=>serviceAction('install')}>Instalar serviços GPS</button><button className="secondary" disabled={busy} onClick={()=>serviceAction('start')}>Iniciar serviços</button><button className="secondary" disabled={busy} onClick={()=>{if(confirm('Interromper o recebimento de GPS?'))serviceAction('stop')}}>Parar serviços</button></div>
  <p>Serviços Windows: {status.service?.ArtiSysTracking??'—'} · PostgreSQL: {status.service?.ArtiSysTrackingPostgres??'—'} · Túnel: {status.service?.ArtiSysTrackingTunnel??'—'}</p>
- <p>Crie o administrador no painel local, desative registro público e gere um token de API. Nunca exponha a porta 8082.</p>
+ <p>Em instalação nova, aguarde a configuração automática. Para servidor existente, use uma conta sem administração, com comandos restritos. Nunca exponha a porta 8082.</p>
  <form className="tracking-fields" onSubmit={e=>{e.preventDefault();run(async()=>{await control.configure(auth,{token,publicUrl});setToken('');setNotice('Configuração salva com proteção do Windows.')})}}>
  <label>Token Traccar<input required type="password" autoComplete="off" value={token} onChange={e=>setToken(e.target.value)}/></label>
  <label>Endereço HTTPS do celular (opcional)<input type="url" placeholder="https://gps.empresa.com.br" value={publicUrl} onChange={e=>setPublicUrl(e.target.value)}/></label><button className="primary" disabled={busy||!token}>Salvar conexão</button></form>
@@ -63,7 +63,7 @@ export function TrackingWorkspace({backend,auth,initial}){
  </details>}
  {!status.configured&&(!control||!admin)&&<p>Configure o serviço pelo computador principal com um administrador.</p>}
  <div className="tracking-kpis">{stats.map(([label,n,tone])=><div key={label} className="semantic-card" data-tone={tone}><span>{label}</span><strong>{n}</strong></div>)}<div className="semantic-card" data-tone="info"><span>Dispositivos vinculados</span><strong>{paired.length}</strong></div></div>
- <FleetWatch rows={rows} filter={filter} setFilter={v=>{setFilter(v);chooseAsset('')}} select={v=>{setFilter('');chooseAsset(v)}}/>
+ <FleetWatch history={data?.alertHistory} rows={rows} filter={filter} setFilter={v=>{setFilter(v);chooseAsset('')}} select={v=>{setFilter('');chooseAsset(v)}}/>
  <label>Veículo<select value={asset} onChange={e=>chooseAsset(e.target.value)}><option value="">Selecione um caminhão</option>{vehicles.map(v=><option key={v.assetId} value={v.assetId}>{v.plate} · {v.assetId}</option>)}</select></label>
  {admin&&status.online&&asset&&<div className="tracking-actions">{linked?.active?<button className="secondary" disabled={busy} onClick={()=>{if(confirm('Revogar este identificador? O dispositivo perderá o vínculo. Confira se a partida está liberada antes de remover o equipamento.'))run(async()=>{await call('revoke',{assetId:asset});setPair(null);setNotice('Dispositivo revogado.')})}}>Revogar dispositivo</button>:!archived&&<button className="primary" disabled={busy} onClick={()=>run(async()=>{const p=await call('link',{assetId:asset});setPair(p)})}>Vincular celular</button>}</div>}
  {admin&&asset&&!archived&&(linked?.active||status.online)&&<Hardware key={asset+':'+linked?.deviceId+':'+linked?.active} asset={asset} linked={linked} control={control} call={call} run={run} busy={busy} setNotice={setNotice}/>}

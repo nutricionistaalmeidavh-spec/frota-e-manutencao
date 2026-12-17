@@ -1,5 +1,5 @@
 const {contextBridge,ipcRenderer}=require('electron');
-const names=['describe','authState','bootstrap','login','validate','logout','load','action'];
+const names=['describe','authState','bootstrap','recover','login','validate','logout','load','action'];
 const backend=Object.fromEntries(names.map(n=>[n,p=>ipcRenderer.invoke(`artisys:${n}`,p)]));
 const updates=Object.freeze({
   status:()=>ipcRenderer.invoke('artisys:update:status'),
@@ -14,5 +14,5 @@ const updates=Object.freeze({
   }
 });
 const mobile=Object.freeze(Object.fromEntries(['status','start','newCode','stop'].map(name=>[name,auth=>ipcRenderer.invoke('artisys:mobile:'+name,{auth})])));
-const tracking=Object.freeze({configure:(auth,input)=>ipcRenderer.invoke('artisys:tracking:configure',{auth,input}),service:(auth,action)=>ipcRenderer.invoke('artisys:tracking:service',{auth,action}),panel:auth=>ipcRenderer.invoke('artisys:tracking:panel',{auth})});
+const tracking=Object.freeze({configure:(auth,input)=>ipcRenderer.invoke('artisys:tracking:configure',{auth,input}),service:(auth,action)=>ipcRenderer.invoke('artisys:tracking:service',{auth,action})});
 contextBridge.exposeInMainWorld('artisys',Object.freeze({...backend,updates,mobile,tracking}));

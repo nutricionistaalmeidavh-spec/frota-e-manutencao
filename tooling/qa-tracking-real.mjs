@@ -12,7 +12,9 @@ const smoke=process.argv.includes('--smoke');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function eventually(fn,label){for(let n=0;n<60;n++){try{const v=await fn();if(v)return v}catch{}await wait(1000)}throw Error('Timeout: '+label)}
 await eventually(async()=> (await fetch(base+'/server',{signal:AbortSignal.timeout(3000)})).ok,'Traccar ready');
-const password=randomUUID()+randomUUID(),email='qa-'+randomUUID()+'@example.invalid';
+async function getToken(){
+ if(smoke&&process.env.GPS_TEST_TOKEN)return process.env.GPS_TEST_TOKEN
+ const password=randomUUID()+randomUUID(),email='qa-'+randomUUID()+'@example.invalid';
 const user=await fetch(base+'/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'QA administrator',email,password})});
 assert.ok(user.ok,'bootstrap Traccar HTTP '+user.status);
 const session=await fetch(base+'/session',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({email,password})});
@@ -20,7 +22,9 @@ assert.ok(session.ok,'Traccar login HTTP '+session.status);
 const cookie=session.headers.getSetCookie().map(x=>x.split(';')[0]).join('; ');
 const tokenResult=await fetch(base+'/session/token',{method:'POST',headers:{Cookie:cookie,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({expiration:new Date(Date.now()+86400000).toISOString()})});
 assert.ok(tokenResult.ok,'Traccar token HTTP '+tokenResult.status);
-const token=await tokenResult.text();
+return tokenResult.text()
+}
+const token=await getToken();
 const api=createTraccarClient({getConfig:async()=>({token,apiUrl:base,publicUrl:'https://gps.example.invalid'})});
 assert.equal((await api.status()).online,true);
 const dir=await mkdtemp(join(tmpdir(),'tracking-real-'));const h=await createStandaloneHost({dataDir:dir,trackingApi:api});

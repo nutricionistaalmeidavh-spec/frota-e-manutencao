@@ -1,21 +1,9 @@
 import React,{useState,useEffect} from 'react'
 import {ports,starterProfile} from '../src/hardware.js'
 
-export function FleetWatch({rows,filter,setFilter,select}){
+export function FleetWatch({history=[],rows,filter,setFilter,select}){
  const alarms=rows.filter(r=>r.payload.alert)
- const [recent,setRecent]=useState([])
- useEffect(()=>{
-  const current=rows.filter(r=>r.payload.alert).map(({payload:p})=>({
-    key:[p.deviceId,p.alert,p.position.fixTime].join('|'),plate:p.plate,
-    at:p.position.fixTime,alert:p.alert,deviceId:p.deviceId
-  }))
-  if(!current.length)return
-  setRecent(previous=>{
-   const fresh=current.filter(x=>!previous.some(y=>x.key===y.key||
-    (x.deviceId===y.deviceId&&x.alert===y.alert&&Math.abs(Date.parse(x.at)-Date.parse(y.at))<60000)))
-   return fresh.length?[...fresh,...previous].sort((a,b)=>b.at.localeCompare(a.at)).slice(0,50):previous
-  })
- },[rows])
+ const recent=history.map(x=>({...x,key:x.id,plate:rows.find(r=>r.payload.assetId===x.assetId)?.payload.plate??x.assetId}))
  return <div className="tracking-settings">
   <div className="section-header"><h3>Central de monitoramento</h3>
    <label>Exibir no mapa e na lista
@@ -30,12 +18,12 @@ export function FleetWatch({rows,filter,setFilter,select}){
   </div>
   <div aria-live="polite">{alarms.map(({payload:p})=>
    <button className="watch-warning" key={p.assetId} onClick={()=>select(p.assetId)}>
-    <strong>{p.plate}</strong> · {p.alert} · {new Date(p.position.fixTime).toLocaleTimeString('pt-BR')}
+    <strong>{p.plate}</strong> · {p.alert} · {new Date(p.lossAt??p.position?.fixTime).toLocaleTimeString('pt-BR')}
    </button>)}</div>
-  {recent.length>0&&<details><summary>Histórico desta sessão ({recent.length})</summary>
+  {recent.length>0&&<details><summary>Últimos alertas ({recent.length})</summary>
    {recent.map(x=><p key={x.key}>{new Date(x.at).toLocaleString('pt-BR')} · {x.plate} · {x.alert}</p>)}
   </details>}
-  <p>Alertas da última posição válida enquanto esta tela estiver aberta. Sem comunicação, a vigilância não detecta eventos.</p>
+  <p>Horários dos alertas em hora local. Sem comunicação, a posição exibida pode estar desatualizada.</p>
  </div>
 }
 export function matchWatch({payload:p},filter){
@@ -43,7 +31,7 @@ export function matchWatch({payload:p},filter){
   case 'alarm':return !!p.alert
   case 'guard':return p.active&&!!p.guardedAt
   case 'physical':return p.active&&!!p.hardware
-  case 'offline':return p.active&&!p.live
+  case 'offline':return p.active&&!p.live&&p.state!=='stopped'
   default:return true
  }
 }
@@ -87,10 +75,15 @@ export function Hardware({asset,linked:p,control,call,run,busy,setNotice}){
  return <div className="tracking-settings">
   <div className="tracking-actions">
    <strong>{p.hardware? p.hardware.manufacturer+' '+p.hardware.model+' · '+p.hardware.protocol+' · IMEI …'+p.hardware.ending:'Celular'} · ID {p.deviceId}</strong>
-   <button className="secondary" disabled={busy} onClick={()=>run(()=>call('guard',{...ids,enabled:!p.guardedAt}))}>
+   {!p.guardedAt&&<label>Alerta sem sinal (min)<input id="guard-timeout" type="number" min="1" max="120" defaultValue="3"/></label>}
+   <button className="secondary" disabled={busy} onClick={()=>{
+    const minutes=p.guardedAt?3:document.getElementById('guard-timeout').value
+    if(minutes!==null)run(()=>call('guard',{...ids,enabled:!p.guardedAt,timeoutMinutes:Number(minutes)}))
+   }}>
     {p.guardedAt?'Desativar vigilância':'Vigiar veículo estacionado'}
    </button>
   </div>
+  {p.hardware&&<p role="status">{!p.position?'Aguardando primeira posição. Confira APN, destino e porta TCP.':p.position.protocol!==p.hardware.protocol?'Protocolo recebido divergente.':'Posição recebida em '+new Date(p.position.fixTime).toLocaleString('pt-BR')}</p>}
   {p.guardedAt&&<p>Vigilância ativa · alertas de movimento e ignição no painel.</p>}
   {starterProfile(p)&&control&&<details>
    <summary>Controle de partida e auditoria</summary>
@@ -106,14 +99,28 @@ export function Hardware({asset,linked:p,control,call,run,busy,setNotice}){
      finally{await refreshLog()}
     })
    }}>
-    <label>Operação<select name="mode" required defaultValue=""><option value="">Escolha</option><option value="inhibit">Impedir próxima partida</option><option value="release">Liberar próxima partida</option></select></label>
+    <label>Operação<select name="mode" required defaultValue=""><option value="">Escolha</option><option disabled value="inhibit">Inibição indisponível · não homologada</option><option value="release">Liberar próxima partida</option></select></label>
     <label>Repita a placa {p.plate}<input required name="plate" autoComplete="off"/></label>
     <label>Senha do administrador<input required type="password" name="password" autoComplete="off"/></label>
     <button className="primary" disabled={busy||!canRequest}>Confirmar operação</button>
    </form>
+   <p>Sem homologação, comandos remotos ficam desativados no Windows. Se o aparelho falhar, solicite liberação presencial por técnico habilitado. Registre somente após verificação física.</p>
+   <form className="tracking-fields" onSubmit={e=>{
+    e.preventDefault()
+    const values=Object.fromEntries(new FormData(e.currentTarget))
+    if(!confirm('Confirma que o técnico já verificou a liberação física? Nenhum comando será enviado.'))return
+    e.currentTarget.reset()
+    run(async()=>{await call('manualRelease',{...ids,...values});await refreshLog();setNotice('Baixa presencial registrada.')})
+   }}>
+    <label>Técnico responsável<input required name="technician"/></label>
+    <label>Motivo e referência do laudo<input required name="reason"/></label>
+    <label>Placa verificada<input required name="plate"/></label>
+    <label>Confirmar senha local<input type="password" required name="password"/></label>
+    <button disabled={busy}>Registrar liberação presencial</button>
+   </form>
    <button className="secondary" disabled={busy} onClick={()=>run(refreshLog,{reload:false})}>Consultar auditoria</button>
    {log?.length===0&&<p>Sem solicitações.</p>}
-   {log?.map(entry=><p key={entry.id}>{new Date(entry.at).toLocaleString('pt-BR')} · {entry.actor} · {entry.action==='inhibit'?'Bloqueio':entry.action==='release'?'Liberação':'Inválida'} · {entry.result}</p>)}
+   {log?.map(entry=><p key={entry.id}>{new Date(entry.at).toLocaleString('pt-BR')} · {entry.actor} · {entry.action==='inhibit'?'Bloqueio':entry.action==='release'?'Liberação':'Inválida'} · {entry.result} {entry.technician} {entry.reason}</p>)}
   </details>}
  </div>
 }

@@ -19,14 +19,15 @@ export function telemetry(p){
     motion:typeof a.motion==='boolean'?a.motion:null,
     voltage:Number.isFinite(a.power)?a.power:null,
     batteryVolts:Number.isFinite(a.battery)?a.battery:null,
-    alarm:['sos','tow','powerCut','vibration','tampering','movement'].includes(a.alarm)?a.alarm:null
+    alarm:typeof a.alarm==='string'?a.alarm.trim().slice(0,512)||null:null
   }
 }
-const alarms={sos:'SOS',tow:'Possível reboque',powerCut:'Alimentação interrompida',vibration:'Vibração',tampering:'Possível violação',movement:'Movimento'}
+export const alarmText=value=>[...new Set(String(value??'').split(',').map(x=>x.trim()).filter(Boolean))].map(x=>Object.hasOwn(alarms,x)?alarms[x]:'Alarme do rastreador ('+x+')').join(' · ')
+const alarms={jamming:'Interferência de sinal',powerOff:'Desligamento',accident:'Acidente',lowBattery:'Bateria baixa',sos:'SOS',tow:'Possível reboque',powerCut:'Alimentação interrompida',vibration:'Vibração',tampering:'Possível violação',movement:'Movimento'}
 export function warning(link,pos,live){
   if(!live||!pos)return null
   if(link.hardware&&pos.protocol!==link.hardware.protocol)return 'Protocolo divergente'
-  if(alarms[pos.alarm])return alarms[pos.alarm]
+  if(pos.alarm)return alarmText(pos.alarm)
   if(link.guardedAt&&pos.fixTime>=link.guardedAt){
     if(pos.speedKmh>=3||pos.motion===true)return 'Movimento com vigilância ativa'
     if(pos.ignition===true)return 'Ignição com vigilância ativa'

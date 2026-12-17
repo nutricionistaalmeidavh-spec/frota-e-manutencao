@@ -101,6 +101,7 @@
       "emitDossier"
     ],
     "settings": [
+      "account",
       "backup",
       "restore",
       "saveCompany"
@@ -124,6 +125,7 @@
       "save"
     ],
     "fuelings": [
+      "correct",
       "create"
     ],
     "tires": [
@@ -169,6 +171,7 @@
       "save"
     ],
     "tracking": [
+      "manualRelease",
       "guard",
       "starterLog",
       "starter",

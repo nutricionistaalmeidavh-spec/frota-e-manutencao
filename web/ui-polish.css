@@ -62,3 +62,6 @@ tr[data-critical="true"]>td:first-child{box-shadow:inset 3px 0 var(--semantic-re
 @media(max-width:580px){.skeleton-grid{grid-template-columns:1fr 1fr}.skeleton-grid span:last-child{display:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 @media print{.semantic-value,.semantic-pill{color:#111!important;background:white!important}.semantic-pill{border:1px solid #aaa!important}}
+.content-panel.accounts,.content-panel.profile-settings,.content-panel.company-settings{padding:clamp(14px,2vw,24px)}
+.accounts .field-grid{margin-block:16px}
+@media(max-width:800px){body:has(#primary-navigation:not([inert])) .mobile-menu{visibility:hidden}}
