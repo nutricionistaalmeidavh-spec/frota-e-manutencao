@@ -13,9 +13,6 @@ import './p4.css';
 
 import React, { useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createBrowserPersistence, createBrowserRecovery } from '../shared/persistence-browser.mjs';
-import { createFleetMaintenancePresentation } from '../src/presentation.js';
-import { createRpcBackend } from '../runtime/backend.mjs';
 import {
   ACTION_LABELS,
   allowedActions,
@@ -39,17 +36,10 @@ import './styles.css';
 import './premium.css';
 import './ui-polish.css';
 import { DesktopNavigation, useNavigationPreferences, LoadingSkeleton } from './ui-polish.jsx';
+import { useSession } from './use-session.js';
 import { UpdaterPanel } from './updater.jsx';
-import { createMobileBackend } from './mobile-client.mjs';
 import { MobileAccess } from './mobile-access.jsx';
 
-async function makeBackend() {
-  if (globalThis.artisys) return globalThis.artisys;
-  if (globalThis.__ARTISYS_REMOTE__) return createMobileBackend();
-  const persistence = createBrowserPersistence({ productId: 'fleet-maintenance' });
-  const recovery = createBrowserRecovery(persistence);
-  return createRpcBackend({ presentation: createFleetMaintenancePresentation({ persistence, recovery }) });
-}
 const FieldWorkspace = lazy(() => import('./field-workspace.jsx').then((m) => ({ default: m.FieldWorkspace })));
 const ReportsWorkspace = lazy(() => import('./reports-workspace.jsx').then((m) => ({ default: m.ReportsWorkspace })));
 const AnalyticsWorkspace = lazy(() =>
@@ -68,14 +58,8 @@ function App() {
   const { compact, setCompact, closedGroups, toggleGroup } = useNavigationPreferences();
   const [trackingData, setTrackingData] = useState(null),
     [navAlerts, setNavAlerts] = useState({});
-  const [backend, setBackend] = useState(null),
-    [hasUsers, setHasUsers] = useState(null);
-  const [needsPairing, setNeedsPairing] = useState(false),
-    [pairCode, setPairCode] = useState('');
-  const [credentials, setCredentials] = useState({ username: 'admin', password: '' });
   const [financialScope, setFinancialScope] = useState({ assetId: '', from: '', to: '' });
-  const [auth, setAuth] = useState(null),
-    [meta, setMeta] = useState(null),
+  const [meta, setMeta] = useState(null),
     [screen, setScreen] = useState('overview');
   const [data, setData] = useState(null),
     [vehicles, setVehicles] = useState([]),
@@ -104,6 +88,18 @@ function App() {
     [tour, setTour] = useState(-1),
     [tourForced, setTourForced] = useState(false),
     [customerNames, setCustomerNames] = useState({});
+  const session = useSession({
+    busy,
+    setBusy,
+    setError,
+    onLogout: () => {
+      setMeta(null);
+      setData(null);
+      setChosen(null);
+      setPanel(null);
+    },
+  });
+  const { backend, auth, hasUsers, needsPairing, logout } = session;
   const fleetImport = useFleetImport({
     backend,
     auth,
@@ -146,42 +142,6 @@ function App() {
       mq.removeEventListener('change', onResize);
     };
   }, [mobileNav]);
-  useEffect(() => {
-    let alive = true;
-    makeBackend()
-      .then(async (b) => {
-        if (b.paired && !b.paired()) {
-          if (alive) {
-            setBackend(b);
-            setHasUsers(true);
-            setNeedsPairing(true);
-          }
-          return;
-        }
-        try {
-          const state = await b.authState();
-          if (alive) {
-            setHasUsers(state.hasUsers);
-            setBackend(b);
-          }
-        } catch (e) {
-          if (b.paired) {
-            b.forget();
-            if (alive) {
-              setBackend(b);
-              setHasUsers(true);
-              setNeedsPairing(true);
-            }
-          } else throw e;
-        }
-      })
-      .catch((e) => {
-        if (alive) setError(e.message);
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
   useEffect(() => {
     let active = true;
     if (!backend || !auth) return;
@@ -393,60 +353,6 @@ function App() {
     setMobileNav(false);
     requestAnimationFrame(() => mainHeading.current?.focus());
   };
-  async function submitPair(e) {
-    e.preventDefault();
-    if (!backend || busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      await backend.pair(pairCode);
-      const s = await backend.authState();
-      setHasUsers(s.hasUsers);
-      setNeedsPairing(false);
-      setPairCode('');
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function authenticate(e) {
-    e.preventDefault();
-    if (busy || !backend) return;
-    setBusy(true);
-    setError('');
-    try {
-      if (!hasUsers) {
-        await backend.bootstrap(credentials);
-        setHasUsers(true);
-      }
-      const session = await backend.login(credentials);
-      setAuth({
-        sessionId: session.session.id,
-        token: session.token,
-        roles: session.session.roles ?? [],
-        userId: session.session.userId,
-      });
-    } catch (e) {
-      if (backend.paired && !backend.paired()) setNeedsPairing(true);
-      setError(e.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function logout() {
-    if (!backend || !auth) return;
-    try {
-      await backend.logout(auth);
-    } catch {}
-    setAuth(null);
-    setMeta(null);
-    setData(null);
-    setChosen(null);
-    setPanel(null);
-    setError('');
-    setCredentials((c) => ({ ...c, password: '' }));
-  }
   const openAction = async (action) => {
     if (busy || loading || !Object.hasOwn(permitted, action)) return;
     setBusy(true);
@@ -592,13 +498,8 @@ function App() {
         Preparando ArtiSys Frota…
       </div>
     );
-  if (needsPairing) return <PairingScreen {...{ submitPair, pairCode, setPairCode, error, busy }} />;
-  if (!auth)
-    return (
-      <LoginScreen
-        {...{ authenticate, hasUsers, credentials, setCredentials, error, busy, backend, setBusy, setError }}
-      />
-    );
+  if (needsPairing) return <PairingScreen {...session} busy={busy} error={error} />;
+  if (!auth) return <LoginScreen {...session} busy={busy} error={error} setBusy={setBusy} setError={setError} />;
   if (!meta)
     return (
       <div className="splash" role="status">
