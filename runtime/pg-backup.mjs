@@ -6,7 +6,7 @@ import {promisify} from 'node:util'
 import {join} from 'node:path'
 const exec=promisify(execFile)
 export function gpsBackupProvider(env=process.env){
- return async(dir,id)=>{
+ const provider=async(dir,id)=>{
   if(!/^daily-\d{4}-\d{2}-\d{2}$/.test(id))throw Error('Identificador inválido')
   const win=process.platform==='win32'
   const bin=env.FROTA_PG_BIN||(win?join(env.ProgramFiles||'C:\\Program Files','ArtiSys Tracking','postgres','bin'):'')
@@ -29,4 +29,11 @@ export function gpsBackupProvider(env=process.env){
   }catch{throw Error('Não foi possível gerar/verificar o dump PostgreSQL da mesma execução. Backup SQLite preservado.')}
   finally{await rm(tmp,{force:true})}
  }
+ provider.available=async()=>{
+  const win=process.platform==='win32'
+  const bin=env.FROTA_PG_BIN||(win?join(env.ProgramFiles||'C:\\Program Files','ArtiSys Tracking','postgres','bin'):'')
+  if(!bin)return false
+  try{await access(join(bin,win?'pg_dump.exe':'pg_dump'));return true}catch(e){if(!env.FROTA_PG_BIN&&e.code==='ENOENT')return false;throw e}
+ }
+ return provider
 }

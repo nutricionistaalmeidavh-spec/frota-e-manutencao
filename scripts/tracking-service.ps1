@@ -83,6 +83,14 @@ function ProvisionBackupRole {
  $secret=RandomSecret
  $env:PGPASSWORD=[IO.File]::ReadAllText((Join-Path $data 'pg-admin.secret'))
  try{
+  $sql=('DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname=''artisys_backup'') THEN CREATE ROLE artisys_backup LOGIN; END IF; END $$; ALTER ROLE artisys_backup PASSWORD ''{0}''; GRANT pg_read_all_data TO artisys_backup;' -f $secret)
+  $sql | & (Join-Path $bin 'postgres\bin\psql.exe') -h 127.0.0.1 -p 55432 -U artisys_pg_admin -d postgres -v ON_ERROR_STOP=1 | Out-Null
+  if($LASTEXITCODE -ne 0){throw 'Falha ao criar credencial de backup somente leitura.'}
+  $safe=ConvertFrom-SecureString (ConvertTo-SecureString $secret -AsPlainText -Force)
+  [IO.File]::WriteAllText((Join-Path $env:LOCALAPPDATA 'ArtiSys-GPS-backup.dpapi'),$safe)
+ }finally{Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue}
+}
+function RenewToken {
  WaitApi
  $credential=Import-Clixml (Join-Path $data 'api-fleet.xml')
  $session=LoginGps $credential

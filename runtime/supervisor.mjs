@@ -8,7 +8,8 @@ export async function dailyBackup(host,dir,now=new Date(),{gpsBackup,external=pr
  const existing=await validateRecoveryManifest(dir,id).catch(()=>null)
  const prior=await validateLocalSet(dir,id).catch(()=>null)
  // On retry never pair yesterday's/old SQLite snapshot with a fresh GPS dump.
- const needsFresh=!prior||(gpsBackup&&!existing?.coordinated&&Math.abs(now.getTime()-Date.parse(prior[0].at))>600000)
+ const gpsExpected=!!gpsBackup&&(gpsBackup.available?await gpsBackup.available():true)
+ const needsFresh=!prior||(gpsExpected&&!existing?.coordinated&&Math.abs(now.getTime()-Date.parse(prior[0].at))>600000)
  if(needsFresh){
   const names=(await readdir(dir)).filter(n=>[id+'.sqlite',id+'.journal',id+'.sqlite.sha256',id+'.journal.sha256',id+'.json',id+'-gps.dump',id+'-gps.dump.sha256'].includes(n))
   if(names.length){
@@ -19,7 +20,7 @@ export async function dailyBackup(host,dir,now=new Date(),{gpsBackup,external=pr
   await host.recovery.createBackup({id})
   await validateLocalSet(dir,id)
  }
- const gpsFile=existing?.coordinated&&!needsFresh?id+'-gps.dump':await gpsBackup?.(dir,id)
+ const gpsFile=existing?.coordinated&&!needsFresh?id+'-gps.dump':gpsExpected?await gpsBackup(dir,id):null
  await exportSet(dir,dir,id,{gpsFile,coordinated:!!gpsBackup})
  if(external!==dir){await mkdir(external,{recursive:true});await exportSet(dir,external,id,{gpsFile,coordinated:!!gpsBackup})}
  const names=(await readdir(dir)).filter(n=>/^daily-\d{4}-\d\d-\d\d\.sqlite$/.test(n)).sort().reverse()
