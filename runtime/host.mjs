@@ -70,6 +70,11 @@ export async function createStandaloneHost({ dataDir, backupDir = join(dataDir, 
     'purgeRecord',
     'recordHistory',
     'schemaState',
+    'select',
+    'aggregate',
+    'latest',
+    'selectHistory',
+    'putMany',
     'health',
   ])
     p[n] = (...args) =>

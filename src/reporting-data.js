@@ -146,8 +146,8 @@ export function validateReportInput(input = {}) {
 }
 export async function buildReportData({
   input,
-  legacyRows,
-  allFinanceRecords,
+  reportRows,
+  ledger: financeLedger,
   economics,
   persistence,
   commercial,
@@ -159,8 +159,9 @@ export async function buildReportData({
     scope = reportFilter(q),
     type = q.type;
   const list = async (c) => payloads(await persistence.listRecords(c));
-  const ledger = async () =>
-    payloads(await allFinanceRecords()).filter(
+  // Só os relatórios por competência podem recortar na leitura; caixa e vencimento usam outras datas.
+  const ledger = async (period) =>
+    payloads(await financeLedger.entries(period)).filter(
       (r) =>
         scope.vehicle(financeAsset(r)) &&
         (!q.category || r.metadata?.category === q.category) &&
@@ -168,7 +169,7 @@ export async function buildReportData({
         (!q.equipmentId || r.metadata?.equipmentId === q.equipmentId),
     );
   const jobs = async () =>
-    payloads(await commercial.receivables()).filter(
+    payloads(await commercial.receivables(q)).filter(
       (r) =>
         scope.vehicle(r.assetId) &&
         scope.date(r.completedAt) &&
@@ -178,7 +179,7 @@ export async function buildReportData({
   let rows;
   switch (type) {
     case 'financial-detail':
-      rows = (await ledger())
+      rows = (await ledger(q))
         .filter((r) => scope.date(r.occurredAt))
         .map((r) => ({ ...r, assetId: financeAsset(r), category: r.metadata?.category, ...money(r) }));
       break;
@@ -203,7 +204,7 @@ export async function buildReportData({
       break;
     case 'monthly-results':
       rows = aggregate(
-        (await ledger())
+        (await ledger(q))
           .filter((r) => r.occurredAt && scope.date(r.occurredAt))
           .map((r) => ({ ...money(r), period: localReportDay(r.occurredAt).slice(0, 7) })),
         (r) => r.period,
@@ -293,7 +294,7 @@ export async function buildReportData({
       rows = (await economics(q)).utilization.filter((r) => scope.vehicle(r.assetId));
       break;
     case 'fuel-comparison': {
-      const all = await legacyRows('fuel-consumption', q);
+      const all = await reportRows('fuel-consumption', q);
       const m = new Map();
       for (const r of all) {
         const x = m.get(r.assetId) ?? {
@@ -317,7 +318,7 @@ export async function buildReportData({
       break;
     }
     case 'freight-margin':
-      rows = (await legacyRows(type, q)).map((r) => ({
+      rows = (await reportRows(type, q)).map((r) => ({
         ...r,
         realizedRevenueMinor: r.status === 'completed' ? r.priceMinor : 0,
         realizedMarginMinor: (r.status === 'completed' ? r.priceMinor : 0) - r.expenseMinor,
@@ -325,7 +326,7 @@ export async function buildReportData({
       }));
       break;
     default:
-      rows = await legacyRows(type, q);
+      rows = await reportRows(type, q);
   }
   const def = REPORT_CATALOG[type];
   // Never silently ignore unsupported filters. Apply only to rows exposing that dimension.

@@ -1,4 +1,5 @@
 import { createEntityRepository } from '../shared/core.mjs';
+import { createQueries } from '../shared/query.mjs';
 const required = (v, label, max = 200) => {
   if (typeof v !== 'string' || !v.trim() || v.trim().length > max) throw Error('Informe ' + label + ' válido.');
   return v.trim();
@@ -12,103 +13,98 @@ const digest = async (v) =>
   Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v))), (x) =>
     x.toString(16).padStart(2, '0'),
   ).join('');
-export function createFieldService({ persistence, fleet, checklists, orders }) {
+export function createFieldService({ persistence, fleet, checklists }) {
+  const queries = createQueries(persistence);
   const templates = createEntityRepository(persistence, { collection: 'field.templates' });
   const closeouts = createEntityRepository(persistence, { collection: 'field.closeouts' });
-  const active = (p) => ['authorized', 'in-progress', 'in-transit'].includes(p.status);
-  async function latestInspections() {
+  // Nenhuma coleção de histórico é lida inteira: só a última inspeção por veículo e modelo.
+  async function latestInspections(assetId) {
     const map = new Map();
-    for (const r of await checklists.list()) {
-      const p = r.payload;
-      if (!p.fieldInspection) continue;
+    const newest = await queries.latest('fleet-maintenance.checklists', {
+      partition: ['assetId', 'templateId'],
+      by: 'capturedAt',
+      where: [['fieldInspection', 'eq', true], ...(assetId == null ? [] : [['assetId', 'eq', assetId]])],
+    });
+    for (const { payload: p } of newest) {
       const key = p.assetId + '|' + p.templateId,
         old = map.get(key);
-      if (
-        !old ||
-        String(p.capturedAt) > String(old.capturedAt) ||
-        (p.capturedAt === old.capturedAt && String(p.receivedAt) > String(old.receivedAt))
-      )
-        map.set(key, p);
+      if (!old || String(p.receivedAt) > String(old.receivedAt)) map.set(key, p);
     }
     return [...map.values()];
   }
-  async function blocked(assetId) {
-    return (await latestInspections()).some(
-      (p) => p.assetId === assetId && p.items.some((i) => i.critical && i.answer === 'fail'),
-    );
-  }
-  async function availability() {
-    const [v, work, services, freights, equipment, inspections] = await Promise.all([
-      fleet.vehicles.list(),
-      orders.list(),
-      persistence.listRecords('commercial.service-orders'),
-      persistence.listRecords('freight.orders'),
+  const failed = (inspection) => inspection.items.some((i) => i.critical && i.answer === 'fail');
+  const blocked = async (assetId) => (await latestInspections(assetId)).some(failed);
+
+  async function availability(vehicleRecords, inspections) {
+    const running = (collection, key, status) =>
+      queries.select(collection, { fields: [key], where: [['status', 'eq', status]] });
+    const [v, work, services, freights, equipment, latest] = await Promise.all([
+      vehicleRecords ?? fleet.vehicles.list(),
+      running('maintenance.work-orders', 'assetId', 'in-progress'),
+      running('commercial.service-orders', 'assetId', 'in-progress'),
+      running('freight.orders', 'vehicleAssetId', 'in-transit'),
       persistence.listRecords('fleet.equipment'),
-      latestInspections(),
+      inspections ?? latestInspections(),
     ]);
-    return v.map((r) => {
-      const p = r.payload,
-        assetId = p.assetId,
-        reasons = [];
+    const now = Date.now();
+    const busy = new Set([...work, ...services].map((x) => x.assetId).concat(freights.map((x) => x.vehicleAssetId)));
+    const rejected = new Set(latest.filter(failed).map((x) => x.assetId));
+    const overdue = new Set(
+      equipment
+        .map((r) => r.payload)
+        .filter((e) => e.inspectionStatus === 'blocked' || !e.inspectionDue || Date.parse(e.inspectionDue) < now)
+        .map((e) => e.assetId),
+    );
+    return v.map(({ payload: p }) => {
+      const reasons = [];
       if (p.archivedAt) reasons.push('Veículo arquivado');
-      if (inspections.some((i) => i.assetId === assetId && i.items.some((x) => x.critical && x.answer === 'fail')))
-        reasons.push('Checklist crítico reprovado');
-      if (
-        equipment.some(
-          (e) =>
-            e.payload.assetId === assetId &&
-            (e.payload.inspectionStatus === 'blocked' ||
-              !e.payload.inspectionDue ||
-              Date.parse(e.payload.inspectionDue) < Date.now()),
-        )
-      )
-        reasons.push('Equipamento com inspeção pendente ou bloqueada');
-      const busy =
-        work.some((x) => x.payload.assetId === assetId && x.payload.status === 'in-progress') ||
-        services.some((x) => x.payload.assetId === assetId && x.payload.status === 'in-progress') ||
-        freights.some((x) => x.payload.vehicleAssetId === assetId && x.payload.status === 'in-transit');
-      return { assetId, plate: p.plate, state: reasons.length ? 'blocked' : busy ? 'busy' : 'available', reasons };
+      if (rejected.has(p.assetId)) reasons.push('Checklist crítico reprovado');
+      if (overdue.has(p.assetId)) reasons.push('Equipamento com inspeção pendente ou bloqueada');
+      return {
+        assetId: p.assetId,
+        plate: p.plate,
+        state: reasons.length ? 'blocked' : busy.has(p.assetId) ? 'busy' : 'available',
+        reasons,
+      };
     });
   }
   async function load(context = {}) {
-    const [vehicles, t, work, services, freights, inspections] = await Promise.all([
-      availability(),
+    const active = (collection, fields) =>
+      queries.select(collection, {
+        fields: ['$id', 'status', ...fields],
+        where: [['status', 'in', ['authorized', 'in-progress', 'in-transit']]],
+      });
+    const inspections = await latestInspections();
+    const [vehicles, t, work, services, freights] = await Promise.all([
+      availability(undefined, inspections),
       templates.list(),
-      orders.list(),
-      persistence.listRecords('commercial.service-orders'),
-      persistence.listRecords('freight.orders'),
-      latestInspections(),
+      active('maintenance.work-orders', ['assetId', 'title']),
+      active('commercial.service-orders', ['assetId', 'description', 'operator', 'scheduledAt']),
+      active('freight.orders', ['vehicleAssetId', 'cargoDescription', 'driverPartyId']),
     ]);
     const jobs = [
-      ...work.map((r) => ({
-        id: r.id,
-        kind: 'maintenance',
-        assetId: r.payload.assetId,
-        title: r.payload.title,
-        status: r.payload.status,
-      })),
-      ...services.map((r) => ({
-        id: r.id,
+      ...work.map((p) => ({ id: p.$id, kind: 'maintenance', assetId: p.assetId, title: p.title, status: p.status })),
+      ...services.map((p) => ({
+        id: p.$id,
         kind: 'service',
-        assetId: r.payload.assetId,
-        title: r.payload.description,
-        status: r.payload.status,
-        operator: r.payload.operator,
-        scheduledAt: r.payload.scheduledAt,
+        assetId: p.assetId,
+        title: p.description,
+        status: p.status,
+        operator: p.operator,
+        scheduledAt: p.scheduledAt,
       })),
-      ...freights.map((r) => ({
-        id: r.id,
+      ...freights.map((p) => ({
+        id: p.$id,
         kind: 'freight',
-        assetId: r.payload.vehicleAssetId,
-        title: r.payload.cargoDescription,
-        status: r.payload.status,
-        driver: r.payload.driverPartyId,
+        assetId: p.vehicleAssetId,
+        title: p.cargoDescription,
+        status: p.status,
+        driver: p.driverPartyId,
       })),
-    ].filter(active);
-    const execution = (await closeouts.list())
-      .map((r) => r.payload)
-      .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))
-      .slice(0, 100);
+    ];
+    const execution = (await queries.select('field.closeouts', { orderBy: 'receivedAt', desc: true, limit: 100 })).map(
+      (r) => r.payload,
+    );
     return {
       vehicles,
       execution,

@@ -1,5 +1,7 @@
 import { preventiveAlert, warningLead, reportFilter } from './refinements.js';
 import { createEntityRepository } from '../shared/core.mjs';
+import { createQueries } from '../shared/query.mjs';
+import { hasPeriod, periodWhere } from './periods.js';
 const str = (x, label) => {
   if (typeof x !== 'string' || !x.trim()) throw Error('Informe ' + label + '.');
   return x.trim();
@@ -36,6 +38,9 @@ export function createCommercialServices({ persistence, fleet, getCompany = asyn
   const plans = createEntityRepository(persistence, { collection: 'fleet.equipment-plans' });
   const jobs = createEntityRepository(persistence, { collection: 'commercial.service-orders' });
   const blobs = createEntityRepository(persistence, { collection: 'commercial.evidence-blobs' });
+  const queries = createQueries(persistence);
+  const jobsWith = (...statuses) =>
+    queries.select('commercial.service-orders', { where: [['status', 'in', statuses]] });
   let tail = Promise.resolve();
   const serial = (fn) => {
     const next = tail.then(fn);
@@ -62,10 +67,11 @@ export function createCommercialServices({ persistence, fleet, getCompany = asyn
       marginMinor: p.priceMinor - p.actualCostMinor,
     };
   }
-  async function receivables() {
-    return (await jobs.list())
-      .filter((r) => r.payload.status === 'completed')
-      .map((r) => ({ ...r, payload: { ...r.payload, ...totals(r.payload) } }));
+  async function receivables(period) {
+    const found = await queries.select('commercial.service-orders', {
+      where: [['status', 'eq', 'completed'], ...(hasPeriod(period) ? periodWhere('completedAt', period) : [])],
+    });
+    return found.map((r) => ({ ...r, payload: { ...r.payload, ...totals(r.payload) } }));
   }
   async function equipmentPlanRow(r) {
     const p = r.payload,
@@ -100,13 +106,39 @@ export function createCommercialServices({ persistence, fleet, getCompany = asyn
       throw Error('Tarifa e quantidade devem ser positivas.');
     return { billingMode: mode, rateMinor, estimatedUnits, priceMinor: Math.round(rateMinor * estimatedUnits) };
   }
-  async function financeRecords() {
+  async function equipmentCosts() {
     const result = [];
-    for (const r of await receivables()) {
-      const p = r.payload,
-        base = { collection: 'commercial.service-orders', version: r.version, derived: true };
+    for (const r of await plans.list())
+      for (const e of r.payload.history ?? []) {
+        if (!(e.costMinor > 0)) continue;
+        const id = 'equipment-maintenance:' + e.id;
+        result.push({
+          id,
+          derived: true,
+          version: r.version,
+          payload: {
+            id,
+            direction: 'expense',
+            amountMinor: e.costMinor,
+            description: 'Manutenção equipamento ' + r.payload.equipmentId,
+            allocation: { kind: 'vehicle', id: e.assetId },
+            metadata: { category: 'maintenance', equipmentId: r.payload.equipmentId },
+            occurredAt: e.occurredAt ?? e.performedAt ?? e.createdAt ?? null,
+            status: 'open',
+            settlements: [],
+          },
+        });
+      }
+    return result;
+  }
+  async function financeRecords(period) {
+    const result = [];
+    for (const r of await receivables(period)) {
+      const p = r.payload;
       const entry = (id, direction, amountMinor, description, settlements) => ({
-        ...base,
+        collection: 'commercial.service-orders',
+        version: r.version,
+        derived: true,
         id,
         payload: {
           id,
@@ -127,29 +159,18 @@ export function createCommercialServices({ persistence, fleet, getCompany = asyn
       if (p.actualCostMinor > 0)
         result.push(entry('commercial-cost:' + p.id, 'expense', p.actualCostMinor, 'Custo direto OS ' + p.id, []));
     }
-    for (const r of await plans.list())
-      for (const e of r.payload.history ?? []) {
-        if (e.costMinor > 0) {
-          const id = 'equipment-maintenance:' + e.id;
-          result.push({
-            id,
-            derived: true,
-            version: r.version,
-            payload: {
-              id,
-              direction: 'expense',
-              amountMinor: e.costMinor,
-              description: 'Manutenção equipamento ' + r.payload.equipmentId,
-              allocation: { kind: 'vehicle', id: e.assetId },
-              metadata: { category: 'maintenance', equipmentId: r.payload.equipmentId },
-              occurredAt: e.occurredAt ?? e.performedAt ?? e.createdAt ?? null,
-              status: 'open',
-              settlements: [],
-            },
-          });
-        }
-      }
-    return result;
+    return [...result, ...(await equipmentCosts())];
+  }
+  /** Valores dos serviços concluídos, sem abrir evidências, equipe e demais dados da OS. */
+  async function receivableBalances() {
+    const found = await queries.select('commercial.service-orders', {
+      fields: ['id', 'description', 'priceMinor', 'actualCostMinor', 'settlements', 'dueDate'],
+      where: [['status', 'eq', 'completed']],
+    });
+    return found.map((p) => {
+      const settlements = typeof p.settlements === 'string' ? JSON.parse(p.settlements) : p.settlements;
+      return { ...p, ...totals({ ...p, settlements }) };
+    });
   }
   const screens = {
     'service-team': {
@@ -442,9 +463,9 @@ export function createCommercialServices({ persistence, fleet, getCompany = asyn
           serial(() =>
             mutate(i, async (p) => {
               status(p, 'draft');
-              const active = (await jobs.list())
+              const active = (await jobsWith('authorized', 'in-progress'))
                 .map((r) => r.payload)
-                .filter((x) => x.id !== p.id && ['authorized', 'in-progress'].includes(x.status));
+                .filter((x) => x.id !== p.id);
               const end = (x) => x.scheduledEnd ?? new Date(Date.parse(x.scheduledAt) + 86400000).toISOString();
               const team = (x) => new Set([x.operatorId || 'name:' + x.operator.toLowerCase(), ...(x.helperIds ?? [])]);
               if (
@@ -477,10 +498,9 @@ export function createCommercialServices({ persistence, fleet, getCompany = asyn
                   throw Error('Qualificação do integrante vencida.');
               }
               if (
-                (await jobs.list()).some(
+                (await jobsWith('in-progress')).some(
                   (r) =>
                     r.payload.id !== p.id &&
-                    r.payload.status === 'in-progress' &&
                     (r.payload.assetId === p.assetId ||
                       (r.payload.operatorId && r.payload.operatorId === p.operatorId) ||
                       r.payload.operator.toLowerCase() === p.operator.toLowerCase() ||
@@ -539,7 +559,7 @@ export function createCommercialServices({ persistence, fleet, getCompany = asyn
       load: async (context = {}) => {
         const scope = reportFilter(context);
         return {
-          rows: (await receivables()).filter(
+          rows: (await receivables(scope)).filter(
             (r) => scope.vehicle(r.payload.assetId) && scope.date(r.payload.completedAt),
           ),
         };
@@ -564,5 +584,5 @@ export function createCommercialServices({ persistence, fleet, getCompany = asyn
       },
     },
   };
-  return Object.freeze({ screens, receivables, financeRecords });
+  return Object.freeze({ screens, receivables, receivableBalances, financeRecords, equipmentCosts });
 }

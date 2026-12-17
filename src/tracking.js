@@ -51,6 +51,8 @@ export function placeOf(position, areas = []) {
   for (const a of areas) {
     const f = a?.payload ?? a;
     if (!finite(f?.latitude) || !finite(f?.longitude) || !finite(f?.radius)) continue;
+    // Diferença de latitude já maior que o raio: fora da cerca, sem trigonometria.
+    if (Math.abs(position.latitude - f.latitude) * 111000 > f.radius) continue;
     const d = distanceMeters(position, f);
     if (d <= f.radius && (!best || d < best.d)) best = { d, name: f.name };
   }
@@ -102,7 +104,7 @@ export function createTrackingService({ persistence, fleet, security, api = unav
     let [status, records, vehicles, areas, os] = await Promise.all([
       api.status({ includeDevices: true }),
       links.list(),
-      fleet.vehicles.list(),
+      fleet.vehicles.plates(),
       fences.list(),
       associations.list(),
     ]);
@@ -143,7 +145,7 @@ export function createTrackingService({ persistence, fleet, security, api = unav
             .slice(0, 50);
         } catch {}
     }
-    const byAsset = new Map(vehicles.map((r) => [r.payload.assetId, r.payload]));
+    const byAsset = new Map(vehicles.map((v) => [v.assetId, v]));
     const byDevice = new Map(devices.map((d) => [d.id, d]));
     const pos = new Map(
       positions
@@ -152,12 +154,11 @@ export function createTrackingService({ persistence, fleet, security, api = unav
         .sort((a, b) => a.fixTime.localeCompare(b.fixTime))
         .map((p) => [p.deviceId, p]),
     );
-    const byContact = new Map();
-    for (const r of records)
-      if (r.payload.active && r.payload.guardedAt) {
-        const remembered = await watch.remember(r.payload, byDevice.get(r.payload.deviceId));
-        if (remembered.lastContact) byContact.set(r.payload.deviceId, remembered);
-      }
+    const byContact = await watch.remember(
+      records.map((r) => r.payload),
+      (deviceId) => byDevice.get(deviceId),
+    );
+    const everLinked = new Set(records.map((r) => r.payload.assetId));
     const result = {
       status,
       rows: records.map((r) => {
@@ -206,8 +207,8 @@ export function createTrackingService({ persistence, fleet, security, api = unav
         };
       }),
       vehicles: vehicles
-        .filter((r) => !r.payload.archivedAt || records.some((l) => l.payload.assetId === r.payload.assetId))
-        .map((r) => ({ assetId: r.payload.assetId, plate: r.payload.plate, archived: !!r.payload.archivedAt })),
+        .filter((v) => !v.archivedAt || everLinked.has(v.assetId))
+        .map((v) => ({ assetId: v.assetId, plate: v.plate, archived: !!v.archivedAt })),
       geofences: areas.map((r) => r.payload),
       associations: os.map((r) => r.payload),
       recentEvents,

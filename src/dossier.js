@@ -1,5 +1,6 @@
 import { reportFilter, localReportDay, financeAsset } from './refinements.js';
 import { fuelConsumption } from './analytics.js';
+import { createQueries } from '../shared/query.mjs';
 const collection = 'fleet.dossier-profile';
 const optional = (x, label, { integer = false, max = Number.MAX_SAFE_INTEGER } = {}) => {
   if (x == null || x === '') return null;
@@ -121,7 +122,12 @@ const text = (v, n = 120) =>
   String(v ?? '')
     .trim()
     .slice(0, n);
-const own = (a, id) => a.filter((x) => (x.assetId ?? x.vehicleAssetId) === id);
+const vehicleOf = (x) => x.assetId ?? x.vehicleAssetId;
+/** Agrupa uma vez e devolve os registros de cada veículo na ordem original. */
+const byVehicle = (records, key = vehicleOf) => {
+  const groups = Map.groupBy(records, key);
+  return (id) => groups.get(id) ?? [];
+};
 const fields = {
   acquiredOn: 'Data de aquisição',
   acquisitionMinor: 'Valor de aquisição',
@@ -134,14 +140,13 @@ export function createDossierService({
   persistence,
   fleet,
   economics,
-  allFinanceRecords,
-  orders,
+  ledger,
   livePlanRecords,
-  commercial,
   transport,
   security,
   tracking,
 }) {
+  const queries = createQueries(persistence);
   const allowed = (ctx, permission) => !ctx?.actor || security.canAccess(ctx.actor.roles, permission);
   function requireAccess(ctx, p) {
     if (!allowed(ctx, p)) throw Error('Permissão insuficiente.');
@@ -189,42 +194,58 @@ export function createDossierService({
     if (!Array.isArray(ids) || !ids.length || ids.some((id) => !vr.some((v) => v.assetId === id)))
       throw Error('Seleção de veículos inválida.');
     const list = async (c) => (await persistence.listRecords(c)).map((r) => r.payload);
-    const [eco, profiles, ledger, fuel, os, plans, docs, tires, jobs, freights, checks, equipment, gps] =
+    const [eco, profiles, entryRecords, fuel, orders, plans, docs, tires, jobs, freights, checks, equipment, gps] =
       await Promise.all([
         economics(scope),
-        persistence.listRecords(collection),
-        allFinanceRecords(),
-        fleet.fuelings.list(),
-        orders.list(),
+        queries.select(collection),
+        ledger.entries(scope),
+        list('fleet.fuelings'),
+        list('maintenance.work-orders'),
         livePlanRecords(),
-        fleet.documents.list(),
-        fleet.tires.list(),
+        list('fleet.documents'),
+        list('fleet.tires'),
         list('commercial.service-orders'),
         transport.reportRows(),
         list('fleet-maintenance.checklists'),
         list('fleet.equipment'),
         allowed(ctx, 'tracking:read') && tracking ? tracking.load().catch(() => null) : null,
       ]);
-    const profileMap = new Map(profiles.map((r) => [r.id, r])),
-      payload = (a) => a.map((r) => r.payload),
-      current = localReportDay(new Date().toISOString()),
-      fuelRows = fuelConsumption(payload(fuel)).filter((x) => scope.date(x.occurredAt));
+    const current = localReportDay(new Date().toISOString());
+    const of = {
+      profile: new Map(profiles.map((r) => [r.id, r])),
+      economics: new Map(eco.vehicles.map((x) => [x.assetId, x])),
+      utilization: new Map(eco.utilization.map((x) => [x.assetId, x])),
+      tracking: new Map((gps?.rows ?? []).map((r) => [r.payload.assetId, r.payload])),
+      fuel: byVehicle(fuelConsumption(fuel).filter((x) => scope.date(x.occurredAt))),
+      services: byVehicle(jobs.filter((x) => scope.date(x.completedAt ?? x.createdAt))),
+      maintenance: byVehicle(orders.filter((x) => scope.date(x.completedAt ?? x.openedAt))),
+      freights: byVehicle(freights.filter((x) => scope.date(x.completedAt ?? x.departedAt ?? x.createdAt))),
+      finance: byVehicle(
+        entryRecords.map((r) => r.payload).filter((x) => scope.date(x.occurredAt)),
+        financeAsset,
+      ),
+      documents: byVehicle(docs),
+      tires: byVehicle(tires),
+      plans: byVehicle(plans, (x) => x.payload.assetId),
+      checklists: byVehicle(checks.filter((x) => scope.date(x.capturedAt ?? x.receivedAt ?? x.occurredAt))),
+      equipment: byVehicle(equipment),
+    };
     const all = vr.map((v) => {
       const id = v.assetId,
-        p = profileMap.get(id),
+        p = of.profile.get(id),
         profile = p?.payload ?? { photos: [], patrimony: {} },
-        econ = eco.vehicles.find((x) => x.assetId === id) ?? {},
-        util = eco.utilization.find((x) => x.assetId === id) ?? {},
-        f = own(fuelRows, id),
-        service = own(jobs, id).filter((x) => scope.date(x.completedAt ?? x.createdAt)),
-        maintenance = own(payload(os), id).filter((x) => scope.date(x.completedAt ?? x.openedAt)),
-        trips = own(freights, id).filter((x) => scope.date(x.completedAt ?? x.departedAt ?? x.createdAt)),
-        entries = payload(ledger).filter((x) => financeAsset(x) === id && scope.date(x.occurredAt)),
-        assetDocs = own(payload(docs), id),
-        assetTires = own(payload(tires), id),
-        assetPlans = plans.filter((x) => x.payload.assetId === id).map((x) => ({ ...x.payload, ...x.due })),
-        assetChecks = own(checks, id).filter((x) => scope.date(x.capturedAt ?? x.receivedAt ?? x.occurredAt)),
-        assetEquipment = own(equipment, id);
+        econ = of.economics.get(id) ?? {},
+        util = of.utilization.get(id) ?? {},
+        f = of.fuel(id),
+        service = of.services(id),
+        maintenance = of.maintenance(id),
+        trips = of.freights(id),
+        entries = of.finance(id),
+        assetDocs = of.documents(id),
+        assetTires = of.tires(id),
+        assetPlans = of.plans(id).map((x) => ({ ...x.payload, ...x.due })),
+        assetChecks = of.checklists(id),
+        assetEquipment = of.equipment(id);
       const workedHours = sum(
           service.filter((x) => x.status === 'completed'),
           'workedHours',
@@ -315,7 +336,7 @@ export function createDossierService({
           checklists: assetChecks.map((x) => pick(x, ['id', 'title', 'status', 'capturedAt'])),
           equipment: assetEquipment,
           finance: entries,
-          tracking: gps?.rows?.find((r) => r.payload.assetId === id)?.payload ?? null,
+          tracking: of.tracking.get(id) ?? null,
         },
       };
     });

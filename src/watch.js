@@ -1,3 +1,4 @@
+import { createQueries } from '../shared/query.mjs';
 import { alarmText } from './hardware.js';
 
 export function signalState(link, device, last, now = Date.now()) {
@@ -42,16 +43,31 @@ const labels = {
   deviceMoving: 'Movimento',
 };
 export function createWatch(persistence, api) {
-  async function remember(link, device) {
-    if (!link.guardedAt || !link.active) return link;
-    const id = String(link.deviceId),
-      collection = 'tracking.contacts';
-    let current = await persistence.getRecord(collection, id);
-    const last = device?.lastUpdate;
-    if (Date.parse(last) <= Date.now() && (!current || Date.parse(last) > Date.parse(current.payload.at) + 15000)) {
-      current = await persistence.putRecord(collection, id, { at: last }, { expectedVersion: current?.version ?? 0 });
+  const queries = createQueries(persistence);
+  const contacts = 'tracking.contacts';
+  /**
+   * Guarda o último contato dos veículos vigiados, para detectar perda de sinal mesmo após reinício.
+   * Uma leitura e uma transação por ciclo, sem histórico: antes era uma de cada por rastreador.
+   */
+  async function remember(links, deviceOf) {
+    const guarded = links.filter((link) => link.active && link.guardedAt);
+    if (!guarded.length) return new Map();
+    const known = new Map(
+      (await queries.select(contacts, { fields: ['$id', 'at'] })).map((contact) => [contact.$id, contact.at]),
+    );
+    const now = Date.now(),
+      changed = [];
+    for (const link of guarded) {
+      const id = String(link.deviceId),
+        last = deviceOf(link.deviceId)?.lastUpdate,
+        previous = known.get(id);
+      if (Date.parse(last) <= now && (!previous || Date.parse(last) > Date.parse(previous) + 15000)) {
+        changed.push({ id, payload: { at: last } });
+        known.set(id, last);
+      }
     }
-    return { ...link, lastContact: current?.payload.at };
+    await queries.putMany(contacts, changed);
+    return new Map(guarded.map((link) => [link.deviceId, { ...link, lastContact: known.get(String(link.deviceId)) }]));
   }
   const collection = 'tracking.alerts',
     cursor = 'tracking.checkpoints';
@@ -121,11 +137,17 @@ export function createWatch(persistence, api) {
   }
   let recent = [];
   async function list() {
-    const items = (await persistence.listRecords(collection)).map((r) => r.payload);
-    recent = items
-      .filter((x) => x.type?.startsWith('geofence') && Date.parse(x.at) > Date.now() - 900000)
+    // A tela mostra os 100 mais recentes; a folga absorve pares posição/evento que viram um só alerta.
+    const [latest, window] = await Promise.all([
+      queries.select(collection, { orderBy: 'at', desc: true, limit: 400 }),
+      queries.select(collection, { where: [['at', 'gte', new Date(Date.now() - 900000).toISOString()]] }),
+    ]);
+    recent = window
+      .map((r) => r.payload)
+      .filter((x) => x.type?.startsWith('geofence'))
       .map((x) => ({ id: x.eventId, assetId: x.assetId, geofenceId: x.geofenceId, eventTime: x.at, type: x.type }))
       .sort((a, b) => b.eventTime.localeCompare(a.eventTime));
+    const items = latest.map((r) => r.payload);
     const seen = new Set(
       items
         .filter((x) => x.positionId && x.id.startsWith('event-'))
@@ -133,7 +155,6 @@ export function createWatch(persistence, api) {
     );
     return items
       .filter((x) => !x.id.startsWith('position-') || !seen.has(x.deviceId + '-' + x.positionId + '-' + x.alert))
-      .sort((a, b) => b.at.localeCompare(a.at))
       .slice(0, 100);
   }
   return { sync, list, remember, fences: () => recent };

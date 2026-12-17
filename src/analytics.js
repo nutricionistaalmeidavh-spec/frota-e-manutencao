@@ -158,20 +158,21 @@ export function utilization({ vehicles = [], jobs = [], freights = [], maintenan
   if (!Number.isFinite(b.start) || !Number.isFinite(b.end)) return [];
   const end = Math.min(b.end, Date.now()),
     windowHours = Math.max(0, end - b.start) / 3600000;
+  const usage = new Map(vehicles.map((v) => [v.assetId, []]));
+  for (const [list, kind] of [
+    [jobs, 'service'],
+    [freights, 'freight'],
+    [maintenance, 'maintenance'],
+  ])
+    for (const p of list) usage.get(p.assetId ?? p.vehicleAssetId)?.push([p, kind]);
   return vehicles.map((v) => {
     const intervals = [];
-    for (const [list, kind] of [
-      [jobs, 'service'],
-      [freights, 'freight'],
-      [maintenance, 'maintenance'],
-    ])
-      for (const p of list) {
-        if ((p.assetId ?? p.vehicleAssetId) !== v.assetId) continue;
-        const s = ts(p.startedAt ?? p.departedAt),
-          e = ts(p.completedAt ?? p.cancelledAt ?? new Date(end).toISOString());
-        if (Number.isFinite(s) && Number.isFinite(e) && Math.min(end, e) > Math.max(b.start, s))
-          intervals.push([Math.max(b.start, s), Math.min(end, e), kind]);
-      }
+    for (const [p, kind] of usage.get(v.assetId)) {
+      const s = ts(p.startedAt ?? p.departedAt),
+        e = ts(p.completedAt ?? p.cancelledAt ?? new Date(end).toISOString());
+      if (Number.isFinite(s) && Number.isFinite(e) && Math.min(end, e) > Math.max(b.start, s))
+        intervals.push([Math.max(b.start, s), Math.min(end, e), kind]);
+    }
     const merge = (list) => {
       let n = 0,
         last = null;

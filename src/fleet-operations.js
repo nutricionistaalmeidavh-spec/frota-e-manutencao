@@ -1,4 +1,4 @@
-import { createEntityRepository } from '../shared/core.mjs';
+import { createQueries } from '../shared/query.mjs';
 import { createFleetDocument, createFleetTire, createFleetFueling, createFleetSupplier } from './catalog.js';
 import { installFleetTire, removeFleetTire } from './operations.js';
 
@@ -14,9 +14,9 @@ const compare = (record, expected) => {
   if (expected != null && Number(expected) !== (record?.version ?? 0))
     fail('Registro foi atualizado em outra operação. Reabra antes de salvar.');
 };
-const rows = (list) => list.map((x) => x.payload);
 
-export function createOperationalServices({ fleet, finance, orders, inventory, assertVehicle }) {
+export function createOperationalServices({ persistence, fleet, inventory, assertVehicle }) {
+  const queries = createQueries(persistence);
   async function save(repo, id, payload, make, { createOnly = false } = {}) {
     const old = await repo.get(id);
     compare(old, payload.expectedVersion);
@@ -24,72 +24,11 @@ export function createOperationalServices({ fleet, finance, orders, inventory, a
     const next = make({ ...old?.payload, ...payload });
     return repo.save(next, { expectedVersion: old?.version ?? 0 });
   }
-  async function completedOrderLines() {
-    return (await orders.list()).filter((o) => o.payload.status === 'completed');
-  }
-  async function allFinanceRecords() {
-    const [base, completed, fuelings] = await Promise.all([
-      finance.list(),
-      completedOrderLines(),
-      fleet.fuelings.list(),
-    ]);
-    const generated = [];
-    for (const record of completed) {
-      const order = record.payload;
-      if (!Number.isSafeInteger(order.totalCostMinor) || order.totalCostMinor <= 0) continue;
-      const id = 'maintenance:' + order.id;
-      generated.push({
-        collection: 'fleet-maintenance.finance',
-        id,
-        version: record.version,
-        derived: true,
-        payload: {
-          id,
-          direction: 'expense',
-          amountMinor: order.totalCostMinor,
-          description: 'OS ' + order.id + ' — ' + order.title,
-          allocation: { kind: 'vehicle', id: order.assetId },
-          metadata: {
-            workOrderId: order.id,
-            assetId: order.assetId,
-            category: 'maintenance',
-            source: 'completed-work-order',
-          },
-          occurredAt: order.completedAt,
-          dueDate: null,
-          status: 'open',
-          settlements: [],
-        },
-      });
-    }
-    for (const record of fuelings) {
-      const fueling = record.payload,
-        id = 'fuel:' + fueling.id;
-      generated.push({
-        collection: 'fleet-maintenance.finance',
-        id,
-        version: record.version,
-        derived: true,
-        payload: {
-          id,
-          direction: 'expense',
-          amountMinor: fueling.totalMinor,
-          description: 'Abastecimento ' + fueling.id,
-          allocation: { kind: 'vehicle', id: fueling.assetId },
-          metadata: { fuelingId: fueling.id, assetId: fueling.assetId, category: 'fuel', source: 'fleet-fueling' },
-          occurredAt: fueling.occurredAt,
-          dueDate: null,
-          status: 'open',
-          settlements: [],
-        },
-      });
-    }
-    const canonical = new Set(base.map((x) => x.id));
-    if (generated.some((x) => canonical.has(x.id))) fail('Conflito de identificador financeiro; revise os cadastros.');
-    return [...base, ...generated];
-  }
   async function stockSnapshot() {
-    const [ledger, completed] = await Promise.all([inventory.snapshot(), completedOrderLines()]);
+    const [ledger, completed] = await Promise.all([
+      inventory.snapshot(),
+      queries.select('maintenance.work-orders', { where: [['status', 'eq', 'completed']] }),
+    ]);
     const state = structuredClone(ledger.state ?? {});
     const events = [...(ledger.events ?? [])];
     for (const rec of completed) {
@@ -168,17 +107,15 @@ export function createOperationalServices({ fleet, finance, orders, inventory, a
           const vehicle = await assertVehicle(assetId);
           if (Number(odometer) < Number(vehicle.payload.odometer ?? 0))
             fail('Quilometragem menor que a leitura atual.');
-          const mounted = await fleet.tires.list();
-          if (
-            mounted.some(
-              (x) =>
-                x.id !== id &&
-                x.payload.status === 'installed' &&
-                x.payload.assetId === assetId &&
-                x.payload.position === position,
-            )
-          )
-            fail('Essa posição já possui um pneu instalado.');
+          const mounted = await queries.select('fleet.tires', {
+            fields: ['$id'],
+            where: [
+              ['status', 'eq', 'installed'],
+              ['assetId', 'eq', assetId],
+              ['position', 'eq', position],
+            ],
+          });
+          if (mounted.some((x) => x.$id !== id)) fail('Essa posição já possui um pneu instalado.');
           return fleet.tires.save(installFleetTire(current.payload, { assetId, position, odometer }), {
             expectedVersion: current.version,
           });
@@ -241,7 +178,5 @@ export function createOperationalServices({ fleet, finance, orders, inventory, a
     verifyParts,
     applyStock,
     reserveStock,
-    allFinanceRecords,
-    completedOrderLines,
   });
 }

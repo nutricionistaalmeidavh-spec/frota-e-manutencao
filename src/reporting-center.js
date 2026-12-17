@@ -1,5 +1,6 @@
 import { REPORT_CATALOG, validateReportInput } from './reporting-data.js';
 import { isFinancialReport } from './reporting-policy.js';
+import { createQueries } from '../shared/query.mjs';
 const moneyKey = (k) => k.endsWith('Minor');
 const brl = (n) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n / 100);
 const labels = {
@@ -304,6 +305,7 @@ const formats = {
   pdf: 'application/pdf',
 };
 export function createReportingCenter({ persistence, buildData, getCompany, security }) {
+  const queries = createQueries(persistence);
   const issued = 'issued-documents',
     favorites = 'reporting.favorites';
   const financeAllowed = (ctx) => !ctx?.actor || security.canAccess(ctx.actor.roles, 'finance:read');
@@ -443,13 +445,17 @@ export function createReportingCenter({ persistence, buildData, getCompany, secu
     return { removed: true };
   }
   async function load(ctx) {
+    const withoutFile = new Set(
+      (await queries.select(issued, { fields: ['$id'], where: [['contentBase64', 'empty']] })).map((r) => r.$id),
+    );
     return {
       catalog: Object.entries(REPORT_CATALOG)
         .filter(([type]) => allowed(type, ctx))
         .map(([type, d]) => ({ type, ...d })),
-      issued: (await persistence.listRecords(issued))
+      // A lista mostra metadados; o arquivo em base64 só é lido no download.
+      issued: (await queries.select(issued, { omit: ['contentBase64'] }))
         .filter((r) => allowed(r.payload.type, ctx))
-        .map((r) => ({ ...r, payload: publicRecord(r) })),
+        .map((r) => ({ ...r, payload: { ...r.payload, downloadable: !withoutFile.has(r.id) } })),
       favorites: (await persistence.listRecords(favorites))
         .map((r) => r.payload)
         .filter((r) => r.userId === userId(ctx) && allowed(r.filters.type, ctx)),

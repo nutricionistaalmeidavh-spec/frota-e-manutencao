@@ -1,5 +1,7 @@
 import { reportFilter } from '../refinements.js';
 import { createEntityRepository, createFinancialEntry } from '../../shared/core.mjs';
+import { createQueries } from '../../shared/query.mjs';
+import { hasPeriod, periodWhere } from '../periods.js';
 import { createFleetDriver } from '../catalog.js';
 import {
   createFreightContract,
@@ -22,6 +24,7 @@ export function createTransportIntegration({ persistence, fleet, finance }) {
   const drivers = fleet.drivers; // ÚNICO cadastro de motoristas do produto
   const contracts = createEntityRepository(persistence, { collection: 'freight.contracts' });
   const routes = createEntityRepository(persistence, { collection: 'freight.routes' });
+  const queries = createQueries(persistence);
   const orders = createEntityRepository(persistence, { collection: 'freight.orders' });
   async function mutate({ id, expectedVersion }, transform) {
     const current = must(await orders.get(identity(id)), 'Frete');
@@ -35,6 +38,34 @@ export function createTransportIntegration({ persistence, fleet, finance }) {
       throw new Error('Cadastro atualizado. Reabra antes de salvar.');
     const entity = make({ ...current?.payload, ...input, [idKey]: id });
     return repo.save(entity, { expectedVersion: current?.version ?? 0 });
+  }
+  /** Acrescenta despesas vinculadas e margem aos fretes informados. */
+  async function withExpenses(records) {
+    const expensesByFreight = new Map();
+    for (const e of await queries.select('fleet-maintenance.finance', {
+      fields: ['id', 'description', 'metadata.category', 'amountMinor', 'allocation.id'],
+      where: [
+        ['allocation.kind', 'eq', 'freight'],
+        ['direction', 'eq', 'expense'],
+      ],
+    })) {
+      const expenses = expensesByFreight.get(e['allocation.id']) ?? [];
+      expenses.push({
+        id: e.id,
+        description: e.description,
+        category: e['metadata.category'] ?? 'other',
+        amountMinor: e.amountMinor,
+      });
+      expensesByFreight.set(e['allocation.id'], expenses);
+    }
+    return records.map((record) => {
+      const expenses = expensesByFreight.get(record.payload.id) ?? [];
+      const expenseMinor = expenses.reduce((sum, x) => sum + x.amountMinor, 0);
+      return {
+        ...record,
+        payload: { ...record.payload, expenses, expenseMinor, marginMinor: record.payload.priceMinor - expenseMinor },
+      };
+    });
   }
   const screens = {
     drivers: {
@@ -72,37 +103,7 @@ export function createTransportIntegration({ persistence, fleet, finance }) {
     },
     freights: {
       kind: 'workflow',
-      async load() {
-        const [all, entries] = await Promise.all([orders.list(), finance.list()]);
-        const expensesByFreight = new Map();
-        for (const e of entries) {
-          const p = e.payload;
-          if (p.direction !== 'expense' || p.allocation?.kind !== 'freight') continue;
-          const a = expensesByFreight.get(p.allocation.id) ?? [];
-          a.push({
-            id: p.id,
-            description: p.description,
-            category: p.metadata?.category ?? 'other',
-            amountMinor: p.amountMinor,
-          });
-          expensesByFreight.set(p.allocation.id, a);
-        }
-        return {
-          rows: all.map((record) => {
-            const expenses = expensesByFreight.get(record.payload.id) ?? [];
-            const expenseMinor = expenses.reduce((sum, x) => sum + x.amountMinor, 0);
-            return {
-              ...record,
-              payload: {
-                ...record.payload,
-                expenses,
-                expenseMinor,
-                marginMinor: record.payload.priceMinor - expenseMinor,
-              },
-            };
-          }),
-        };
-      },
+      load: async () => ({ rows: await withExpenses(await orders.list()) }),
       actions: {
         create: async (input) => {
           let details = { ...input },
@@ -129,9 +130,9 @@ export function createTransportIntegration({ persistence, fleet, finance }) {
           mutate(input, async (current) => {
             const vehicle = must(await fleet.vehicles.get(identity(input.vehicleAssetId)), 'Veículo');
             const driver = must(await drivers.get(identity(input.driverPartyId)), 'Motorista');
-            const active = (await orders.list())
-              .filter((x) => x.payload.id !== current.id && x.payload.status === 'in-transit')
-              .map((x) => x.payload);
+            const active = (await queries.select('freight.orders', { where: [['status', 'eq', 'in-transit']] }))
+              .map((x) => x.payload)
+              .filter((x) => x.id !== current.id);
             if (active.some((x) => x.vehicleAssetId === input.vehicleAssetId))
               throw new Error('Veículo ocupado em outra viagem.');
             if (active.some((x) => x.driverPartyId === input.driverPartyId))
@@ -185,30 +186,32 @@ export function createTransportIntegration({ persistence, fleet, finance }) {
       },
     },
   };
-  async function receivables() {
-    return (await orders.list())
-      .filter((r) => r.payload.status === 'completed')
-      .map((r) => {
-        const p = r.payload,
-          settledMinor = (p.settlements ?? []).reduce((n, s) => n + s.amountMinor, 0);
-        return {
-          ...r,
-          payload: {
-            ...p,
-            assetId: p.vehicleAssetId,
-            amountMinor: p.priceMinor,
-            settledMinor,
-            balanceMinor: p.priceMinor - settledMinor,
-          },
-        };
-      });
+  async function receivables(period) {
+    return (
+      await queries.select('freight.orders', {
+        where: [['status', 'eq', 'completed'], ...(hasPeriod(period) ? periodWhere('completedAt', period) : [])],
+      })
+    ).map((r) => {
+      const p = r.payload,
+        settledMinor = (p.settlements ?? []).reduce((n, s) => n + s.amountMinor, 0);
+      return {
+        ...r,
+        payload: {
+          ...p,
+          assetId: p.vehicleAssetId,
+          amountMinor: p.priceMinor,
+          settledMinor,
+          balanceMinor: p.priceMinor - settledMinor,
+        },
+      };
+    });
   }
   screens['freight-receivables'] = {
     kind: 'table-form',
     load: async (context = {}) => {
       const scope = reportFilter(context);
       return {
-        rows: (await receivables()).filter(
+        rows: (await receivables(scope)).filter(
           (r) => scope.vehicle(r.payload.assetId) && scope.date(r.payload.completedAt),
         ),
       };
@@ -229,8 +232,8 @@ export function createTransportIntegration({ persistence, fleet, finance }) {
         }),
     },
   };
-  async function financeRecords() {
-    return (await receivables()).map((r) => {
+  async function financeRecords(period) {
+    return (await receivables(period)).map((r) => {
       const p = r.payload,
         id = 'freight-income:' + p.id;
       return {
@@ -272,12 +275,32 @@ export function createTransportIntegration({ persistence, fleet, finance }) {
     }));
   }
   async function dashboard() {
-    const records = (await screens.freights.load()).rows.map((x) => x.payload);
+    const groups = await queries.aggregate('freight.orders', { groupBy: ['status'] });
+    const count = (status) => groups.find((g) => g.status === status)?.count ?? 0;
     return {
-      plannedFreights: records.filter((x) => x.status === 'planned').length,
-      inTransitFreights: records.filter((x) => x.status === 'in-transit').length,
-      completedFreights: records.filter((x) => x.status === 'completed').length,
+      plannedFreights: count('planned'),
+      inTransitFreights: count('in-transit'),
+      completedFreights: count('completed'),
     };
   }
-  return Object.freeze({ screens, reportRows, dashboard, financeRecords, receivables });
+  /** Saldo dos fretes concluídos, sem eventos, incidentes e demais dados da viagem. */
+  async function receivableBalances() {
+    const found = await queries.select('freight.orders', {
+      fields: ['id', 'priceMinor', 'settlements', 'dueDate'],
+      where: [['status', 'eq', 'completed']],
+    });
+    return found.map(({ settlements, ...p }) => {
+      const paid = typeof settlements === 'string' ? JSON.parse(settlements) : (settlements ?? []);
+      return { ...p, balanceMinor: p.priceMinor - paid.reduce((n, s) => n + s.amountMinor, 0) };
+    });
+  }
+  return Object.freeze({
+    screens,
+    reportRows,
+    dashboard,
+    financeRecords,
+    receivables,
+    receivableBalances,
+    withExpenses,
+  });
 }

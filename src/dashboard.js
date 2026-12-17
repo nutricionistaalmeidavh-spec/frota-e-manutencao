@@ -1,6 +1,7 @@
 import { vehicleEconomics } from './analytics.js';
 export const TRACKING_POLL_MS = 5000;
-export function monthlyVehicleResults({ vehicles = [], entries = [], now = new Date() } = {}) {
+/** Primeiro e último dia do mês corrente no horário de Brasília. */
+export function monthlyPeriod(now = new Date()) {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Sao_Paulo',
     year: 'numeric',
@@ -9,12 +10,15 @@ export function monthlyVehicleResults({ vehicles = [], entries = [], now = new D
   const year = Number(parts.find((p) => p.type === 'year').value),
     month = Number(parts.find((p) => p.type === 'month').value);
   const period = year + '-' + String(month).padStart(2, '0');
-  const end = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return { period, from: period + '-01', to: period + '-' + new Date(Date.UTC(year, month, 0)).getUTCDate() };
+}
+export function monthlyVehicleResults({ vehicles = [], entries = [], now = new Date() } = {}) {
+  const { period, from, to } = monthlyPeriod(now);
   const active = vehicles.filter((v) => !v.archivedAt),
     byId = new Map(active.map((v) => [v.assetId, v]));
   return {
     period,
-    rows: vehicleEconomics({ vehicles: active, entries, from: period + '-01', to: period + '-' + end }).map((v) => ({
+    rows: vehicleEconomics({ vehicles: active, entries, from, to }).map((v) => ({
       ...v,
       plate: byId.get(v.assetId)?.plate ?? v.assetId,
     })),

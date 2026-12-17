@@ -1,4 +1,5 @@
 import { normalizeSearch, pageOptions, searchRows } from '../src/ux-performance.js';
+import { ensureRecordIndexes, sqliteQueries } from './query-sqlite.mjs';
 import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -59,6 +60,7 @@ export async function openProductPersistence({ dbPath, productId, migrations = [
       throw e;
     }
   }
+  ensureRecordIndexes(db);
   const transaction = (fn) => {
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -71,6 +73,7 @@ export async function openProductPersistence({ dbPath, productId, migrations = [
     }
   };
   const api = {
+    ...sqliteQueries(db, { toRecord: row, transaction, now }),
     async putRecord(c, id, p, { expectedVersion } = {}) {
       return transaction(() => {
         const cur = db.prepare('SELECT * FROM __artisys_records WHERE collection=? AND id=?').get(c, id),
