@@ -1,4 +1,5 @@
 import {Activation} from './activation.jsx';
+import {ReadingHistory} from './reading-history.jsx';
 import {Accounts,SignedDocuments} from './accounts.jsx';
 import {CompanySettings} from './company-settings.jsx';
 import './p6.css';
@@ -240,7 +241,7 @@ function App(){
  }
  async function logout(){if(!backend||!auth)return;try{await backend.logout(auth)}catch{}setAuth(null);setMeta(null);setData(null);setChosen(null);setPanel(null);setError('');setCredentials(c=>({...c,password:''}))}
  const openAction=async action=>{if(busy||loading||!Object.hasOwn(permitted,action))return;setBusy(true);setError('');const lookup={vehicles:[],drivers:[],routes:[],contracts:[],plans:[],suppliers:[],customers:[],equipment:[],serviceTeam:[],backups:data?.backups??[]};const names={fleet:['vehicles',setVehicles],drivers:['drivers',setDrivers],'freight-routes':['routes',setRoutes],'freight-contracts':['contracts',setContracts],'preventive-plans':['plans',setPlans],suppliers:['suppliers',setSuppliers],customers:['customers',setCustomers],equipment:['equipment',setEquipment],'service-team':['serviceTeam',setServiceTeam]};
- try{await Promise.all(lookupDependencies(screen,action).map(async id=>{const d=await backend.load({screenId:id,auth});const [key,setter]=names[id],values=(d.rows??[]).map(unwrap).filter(v=>id!=='fleet'||!v.archivedAt);lookup[key]=values;setter(values)}));const prepared=defaultDraft(getActionFields(screen,action,{selected,...lookup}),selected);initialDraft.current={...prepared};setPanel(action);setMessage(null);setDraft(prepared)}catch(e){setError(e.message)}finally{setBusy(false)}};
+ try{await Promise.all(lookupDependencies(screen,action).map(async id=>{const d=await backend.load({screenId:id,auth});const [key,setter]=names[id],values=(d.rows??[]).map(unwrap).filter(v=>id!=='fleet'||!v.archivedAt);lookup[key]=values;setter(values)}));const prepared=defaultDraft(getActionFields(screen,action,{selected,...lookup}),selected);if(screen==='readings'&&action==='save'){prepared.odometer='';prepared.hourmeter=''}initialDraft.current={...prepared};setPanel(action);setMessage(null);setDraft(prepared)}catch(e){setError(e.message)}finally{setBusy(false)}};
  const closePanel=()=>{if(busy)return;const changed=Object.keys(draft).some(key=>draft[key]!==initialDraft.current[key]);if(changed&&!window.confirm('Descartar as alterações ainda não salvas?'))return;setPanel(null);setError('')};
  useEffect(()=>{if(!panel)return;const onKey=e=>{if(e.key==='Escape'&&!busy){e.preventDefault();closePanel()}};document.addEventListener('keydown',onKey);return()=>document.removeEventListener('keydown',onKey)},[panel,busy,draft]);
  async function runFleetImport(action){
@@ -256,14 +257,15 @@ function App(){
   if(isDestructive(screen,panel)&&!window.confirm(panel==='purge'?'A exclusão definitiva remove o cadastro e seu histórico de alterações da base ativa. Backups anteriores podem conter os dados. Continuar?':'Esta ação altera dados salvos. Deseja continuar?'))return;
   setBusy(true);const action=panel;
   try{
-    if(screen==='fuelings'&&action==='create'){
-     const km=vehicles.find(v=>v.assetId===input.assetId)?.odometer
+    if((screen==='fuelings'&&action==='create')||(screen==='readings'&&action==='save')){
+     const km=screen==='readings'?selected?.payload?.odometer:vehicles.find(v=>v.assetId===input.assetId)?.odometer
      if(km>0&&input.odometer>Number(km)+50000){
       if(!confirm('Salto acima de 50.000 km. Confirma a leitura de '+input.odometer+' km?'))return
       input.confirmJump=true
      }
     }
-    const result=await backend.action({screenId:screen,action,input,auth});
+    if(screen==='readings'&&action==='save'){if(input.odometer==null&&input.hourmeter==null)throw Error('Informe ao menos uma leitura.');input.confirmMeasurement=true;}
+     const result=await backend.action({screenId:screen,action,input,auth});
     if(screen==='reports'&&action==='csv'){
       if(typeof result.content!=='string')throw Error('O relatório retornou sem conteúdo para exportação.');
       const file=new Blob(['\uFEFF'+result.content],{type:'text/csv;charset=utf-8'});
@@ -304,6 +306,7 @@ function App(){
       {message&&<div className="notice notice-success" role="status">{message.text}<button type="button" aria-label="Fechar aviso" onClick={()=>setMessage(null)}>×</button></div>}
       {error&&!panel&&<div className="notice notice-error" role="alert">{error}<button type="button" aria-label="Fechar erro" onClick={()=>setError('')}>×</button></div>}
       {data===null?<LoadingSkeleton/>:<>
+       {screen==='readings'&&<ReadingHistory backend={backend} auth={auth} rows={data.rows??[]} canCorrect={Object.hasOwn(permitted,'correct')} reload={()=>setRefresh(n=>n+1)} revision={refresh}/>}
        {screen==='overview'&&<div className="overview-body">
        {tour>=0&&(tourForced||!(Number(data?.cards?.vehicles)>0))&&tour<tourSteps.length&&<section className="content-panel p4-tour"><p>Primeiros passos · {tour+1} de {tourSteps.length}</p><h2>{tourSteps[tour][1]}</h2><p>{tourSteps[tour][2]}</p><div className="p4-tour-actions">{meta.navigation.some(n=>n.id===tourSteps[tour][0])&&<button className="primary" onClick={()=>navigate(tourSteps[tour][0])}>Abrir etapa</button>}<button className="secondary" onClick={()=>{if(tour+1<tourSteps.length)setTour(tour+1);else{setTour(-1);try{localStorage.setItem('artisys-frota-tour-v1:'+auth.userId,'done')}catch{}}}}>{tour+1===tourSteps.length?'Concluir guia':'Próxima etapa'}</button><button className="secondary" onClick={()=>{setTour(-1);try{localStorage.setItem('artisys-frota-tour-v1:'+auth.userId,'done')}catch{}}}>Dispensar guia</button></div></section>}
        {tour<0&&<button className="secondary" onClick={()=>{setTourForced(true);setTour(0)}}>Rever primeiros passos</button>}

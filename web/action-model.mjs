@@ -47,7 +47,7 @@ export function getActionFields(screen,action,{selected=null,vehicles=[],drivers
   f('plate','Placa','text',{required:true,placeholder:'ABC1D23'}),
   f('manufacturer','Fabricante'),f('model','Modelo'),num('year','Ano'),f('renavam','RENAVAM'),num('odometer','Quilometragem (km)'),num('hourmeter','Horímetro (h)')
  ];
- if(screen==='readings'&&action==='save')return [num('odometer','Quilometragem atual (km)',{required:true}),num('hourmeter','Horímetro atual (h)',{required:true})];
+ if(screen==='readings'&&action==='save')return [num('odometer','Quilometragem atual (km)',{help:'Preencha somente se fez a leitura.'}),num('hourmeter','Horímetro atual (h)',{help:'Preencha somente se fez a leitura.'})];
  if(screen==='preventive-plans'&&['create','save'].includes(action))return [
   vehicle,f('name','Nome do plano','text',{required:true,placeholder:'Ex.: Troca de óleo'}),
   choice('trigger.metric','Critério',triggerTypes,{required:true,help:'Quilometragem para itens do motor e rodagem, horímetro para o equipamento munck, dias corridos para itens com prazo.'}),

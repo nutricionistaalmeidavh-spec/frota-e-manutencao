@@ -7,6 +7,7 @@ import{createEntityRepository}from'../shared/core.mjs';const text=(v,l)=>{if(typ
  if(!['diesel','diesel-s10','gasoline','ethanol','other'].includes(fuelType))throw new TypeError('Combustível inválido.');
  return Object.freeze({id:text(id,'Fueling id'),assetId:text(assetId,'Asset id'),liters,unitPriceMinor:price,odometer,...(historical?{historical:true}:{}),occurredAt:day(occurredAt,'Fueling date'),supplierPartyId,driverPartyId,fuelType,fullTank:fullTank===true||fullTank==='yes',receiptRef:typeof receiptRef==='string'?receiptRef.trim():null,totalMinor});
 }
+import {meterFacts} from './meter-history.js';
 // Fueling records are immutable measurement facts. Project the largest reading
 // without a second write (which could fail or duplicate the fact).
 export function createFleetRepositories(p){
@@ -22,19 +23,7 @@ export function createFleetRepositories(p){
    const row=max.get(id)??{};
    row[metric]=Math.max(row[metric]??0,value);max.set(id,row);
   };
-  const [fuel,freights,orders,plans]=await Promise.all([fuelings.list(),p.listRecords('freight.orders'),p.listRecords('maintenance.work-orders'),p.listRecords('maintenance.plans')]);
-  const planById=new Map(plans.map(r=>[r.id,r.payload]));
-  for(const {payload:f} of fuel)add(f.assetId,'odometer',f.odometer);
-  for(const {payload:t} of freights){
-   if(t.departedAt)add(t.vehicleAssetId,'odometer',t.odometerStart);
-   if(t.status==='completed')add(t.vehicleAssetId,'odometer',t.odometerEnd);
-  }
-  for(const {payload:o} of orders){
-   if(o.status!=='completed'||o.type!=='preventive')continue;
-   const plan=planById.get(o.sourceRef);
-   if(o.meterMetric)add(o.assetId,o.meterMetric,o.meterReading);
-   else if(plan?.assetId===o.assetId)add(o.assetId,plan.trigger?.metric,o.meterReading);
-  }
+  for(const fact of await meterFacts(p))add(fact.assetId,fact.metric,fact.value);
   return max;
  }
  const vehicles=Object.freeze({...rawVehicles,
