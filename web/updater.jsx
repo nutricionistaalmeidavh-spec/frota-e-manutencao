@@ -88,7 +88,9 @@ export function UpdaterPanel() {
         <h2 id="frota-update-title">{title}</h2>
         <p id="frota-update-description" aria-live="polite">
           {phase === 'available'
-            ? 'Uma nova versão está disponível. Deseja baixar agora?'
+            ? status.managed
+              ? status.message
+              : 'Uma nova versão está disponível. Deseja baixar agora?'
             : phase === 'downloaded'
               ? 'O sistema será reiniciado após criar um backup local dos seus dados.'
               : phase === 'downloading'
@@ -105,8 +107,8 @@ export function UpdaterPanel() {
             </button>
           )}
           {phase === 'available' && (
-            <button type="button" disabled={busy} onClick={() => action('download')}>
-              Baixar agora
+            <button type="button" disabled={busy} onClick={() => action(status.managed ? 'release' : 'download')}>
+              {status.managed ? 'Abrir pacotes da release' : 'Baixar agora'}
             </button>
           )}
           {phase === 'downloaded' && (

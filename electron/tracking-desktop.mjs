@@ -94,6 +94,8 @@ export function createDesktopTracking({ dataDir, resourceDir, storage = safeStor
         'backup',
         'restore',
         'retention',
+        'retention-schedule',
+        'retention-disable',
         'hardware',
         'phones',
         'renew',

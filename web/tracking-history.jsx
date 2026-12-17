@@ -16,6 +16,13 @@ export function TrackingHistory({ history, geofences, streets, playback, setPlay
         · Em movimento: {fmtDuration(history.trips.reduce((n, x) => n + x.durationMs, 0))} · Paradas:{' '}
         {fmtDuration(history.stops.reduce((n, x) => n + x.durationMs, 0))}
       </p>
+      {history.telemetry && (
+        <p>
+          Condução observada: {fmtDuration(history.telemetry.movingMs)} · Marcha lenta:{' '}
+          {fmtDuration(history.telemetry.idleMs)} · Estacionado: {fmtDuration(history.telemetry.parkedMs)} ·
+          Indeterminado: {fmtDuration(history.telemetry.unknownMs)}
+        </p>
+      )}
       {history.truncated && <p role="alert">Limite de posições atingido. Consulte um intervalo menor.</p>}
       {history.points.length > 0 && (
         <>

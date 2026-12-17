@@ -27,9 +27,11 @@
     "fuelings",
     "tires",
     "documents",
+    "fleet-administration",
     "suppliers",
     "freights",
     "drivers",
+    "driver-workspace",
     "freight-routes",
     "freight-contracts",
     "preventive-plans",
@@ -106,7 +108,8 @@
       "account",
       "backup",
       "restore",
-      "saveCompany"
+      "saveCompany",
+      "assignDriver"
     ],
     "freights": [
       "create",
@@ -184,7 +187,9 @@
       "export",
       "geofence",
       "associate",
-      "orderHistory"
+      "orderHistory",
+      "searchAlerts",
+      "telemetryReport"
     ],
     "field": [
       "saveTemplate",
@@ -200,6 +205,17 @@
     "analytics": [
       "query",
       "quote"
+    ],
+    "fleet-administration": [
+      "obligation",
+      "obligationStatus",
+      "rental",
+      "rentalStatus",
+      "measurement",
+      "receive"
+    ],
+    "driver-workspace": [
+      "event"
     ]
   }
 }

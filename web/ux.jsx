@@ -52,13 +52,19 @@ const HIDDEN = {
 };
 export const NAV_SECTIONS = [
   { name: 'HOJE', items: ['overview', 'schedule', 'tracking'] },
-  { name: 'FROTA', items: ['fleet', 'fuelings', 'readings', 'tires', 'documents', 'equipment'] },
+  {
+    name: 'FROTA',
+    items: ['fleet', 'fuelings', 'readings', 'tires', 'documents', 'fleet-administration', 'equipment'],
+  },
   {
     name: 'MANUTENÇÃO',
     items: ['preventive-plans', 'equipment-plans', 'work-orders', 'checklists', 'field', 'inventory'],
   },
   { name: 'SERVIÇOS A CLIENTES', items: ['service-orders', 'customers', 'service-team', 'receivables'] },
-  { name: 'FRETES', items: ['freights', 'drivers', 'freight-routes', 'freight-contracts', 'freight-receivables'] },
+  {
+    name: 'FRETES',
+    items: ['freights', 'drivers', 'driver-workspace', 'freight-routes', 'freight-contracts', 'freight-receivables'],
+  },
   { name: 'GESTÃO', items: ['finance', 'payables', 'analytics', 'reports'] },
   { name: 'AJUSTES', items: ['suppliers', 'fleet-import', 'settings'] },
 ];

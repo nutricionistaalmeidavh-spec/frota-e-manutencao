@@ -2,11 +2,19 @@ import { checkSignature } from './signature.mjs';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { shouldEnableUpdater, UPDATE_CHECK_INTERVAL_MS } from './update-policy.mjs';
+import { shouldEnableUpdater, UPDATE_CHECK_INTERVAL_MS, PUBLIC_RELEASE_REPOSITORY } from './update-policy.mjs';
 
-export async function registerUpdater({ app, ipcMain, getWindow, prepareInstall, managed = false }) {
+export async function registerUpdater({
+  app,
+  ipcMain,
+  getWindow,
+  prepareInstall,
+  managed = false,
+  openRelease = null,
+}) {
   let state = {
     phase: 'disabled',
+    managed,
     version: app.getVersion(),
     message: 'Atualizacoes remotas ainda nao configuradas neste instalador.',
   };
@@ -40,6 +48,7 @@ export async function registerUpdater({ app, ipcMain, getWindow, prepareInstall,
     }
   };
   const download = async () => {
+    if (managed) throw Error('Atualize o servidor e desktop em conjunto.');
     if (!updater || !['available', 'downloading'].includes(state.phase))
       throw new Error('Nenhuma atualizacao disponivel para baixar.');
     if (downloading) return downloading;
@@ -58,7 +67,13 @@ export async function registerUpdater({ app, ipcMain, getWindow, prepareInstall,
   ipcMain.handle('artisys:update:status', () => state);
   ipcMain.handle('artisys:update:check', () => check());
   ipcMain.handle('artisys:update:download', () => download());
+  ipcMain.handle('artisys:update:release', () => {
+    if (!managed || state.phase !== 'available' || !openRelease)
+      throw Error('Nenhuma atualização de servidor disponível.');
+    return openRelease('https://github.com/' + PUBLIC_RELEASE_REPOSITORY + '/releases');
+  });
   ipcMain.handle('artisys:update:install', async () => {
+    if (managed) throw Error('Instalação isolada bloqueada no modo servidor.');
     if (!updater || state.phase !== 'downloaded') throw new Error('Nenhuma atualizacao pronta para instalar.');
     emit({ phase: 'installing', message: 'Criando backup local antes de atualizar...' });
     try {
@@ -75,13 +90,6 @@ export async function registerUpdater({ app, ipcMain, getWindow, prepareInstall,
       throw new Error('Instalação cancelada. Confira assinatura e backup.');
     }
   });
-  if (managed) {
-    emit({
-      phase: 'disabled',
-      message: 'Servidor permanente em uso. Atualize servidor e desktop juntos durante a manutenção.',
-    });
-    return;
-  }
   const manifest = join(process.resourcesPath, 'app-update.yml');
   if (!shouldEnableUpdater({ isPackaged: app.isPackaged, manifestPresent: existsSync(manifest) })) return;
   try {
@@ -103,7 +111,9 @@ export async function registerUpdater({ app, ipcMain, getWindow, prepareInstall,
     emit({
       phase: 'available',
       availableVersion: info.version,
-      message: 'Nova versao disponivel. Deseja baixar agora?',
+      message: managed
+        ? 'Nova versão disponível. Baixe os pacotes e atualize servidor e desktop na mesma manutenção.'
+        : 'Nova versao disponivel. Deseja baixar agora?',
     }),
   );
   updater.on('download-progress', (p) =>

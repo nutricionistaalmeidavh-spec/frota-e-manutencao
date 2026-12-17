@@ -13,6 +13,7 @@ import { publishLocalService } from './local-rpc.mjs';
 import { dpapiStorage } from './dpapi-storage.mjs';
 import { commercialLicense, licensedBackend } from './commercial-license.mjs';
 import { diagnostics } from './diagnostics.mjs';
+import { backupSettings } from './backup-settings.mjs';
 
 const exec = promisify(execFile);
 export function serviceConfig(env = process.env, dataDir, storage) {
@@ -22,7 +23,7 @@ export function serviceConfig(env = process.env, dataDir, storage) {
     if (dataDir && storage && !env.FROTA_TOKEN_FILE) {
       try {
         const d = JSON.parse(await readFile(join(dataDir, 'tracking-config.json'), 'utf8'));
-        if (cached?.encrypted === d.token) return cached;
+        if (cached?.encrypted === d.token && cached.publicUrl === (d.publicUrl ?? '')) return cached;
         cached = {
           encrypted: d.token,
           token: storage.decryptString(Buffer.from(d.token, 'base64')),
@@ -98,6 +99,7 @@ export async function startService({
     backend,
     storage,
   });
+  const backupPrefs = backupSettings(dataDir);
   const mobilePreference = join(dataDir, 'service-mobile.json');
   const startMobile = () => mobile.start({ host: lan ? '0.0.0.0' : '127.0.0.1', port });
   let stop,
@@ -106,6 +108,9 @@ export async function startService({
   async function control({ name, auth, input } = {}) {
     const session = await backend.validate(auth ?? {});
     if (!session?.user?.roles?.includes('admin')) throw Error('Somente administrador.');
+    if (name === 'backup.status') return { external: await backupPrefs.destination(), health: stop?.status() };
+    if (name === 'backup.configure')
+      return { external: await backupPrefs.configure(input?.external ?? null), health: stop?.status() };
     if (name === 'mobile.status') return mobile.status();
     if (name === 'mobile.start') {
       const status = await startMobile();
@@ -153,7 +158,10 @@ export async function startService({
       }
     }
     await relay.restore();
-    stop = supervise(host, join(dataDir, 'backups'), notify, getConfig, { gpsBackup: gpsBackupProvider() });
+    stop = supervise(host, join(dataDir, 'backups'), notify, getConfig, {
+      gpsBackup: gpsBackupProvider(),
+      external: backupPrefs.destination,
+    });
     return { status: mobile.status(), close, newCode: () => mobile.newCode().pairingCode };
   } catch (e) {
     await close();

@@ -45,6 +45,7 @@ export function Accounts({ backend, auth, data, reload }) {
           Perfil
           <select name="role">
             <option value="operator">Operador</option>
+            <option value="driver">Motorista</option>
             <option value="viewer">Consulta</option>
             <option value="fleet-manager">Gestor</option>
             <option value="admin">Administrador</option>
@@ -61,6 +62,7 @@ export function Accounts({ backend, auth, data, reload }) {
       <p role="status" onClick={() => setMessage('')}>
         {message}
       </p>
+      <DriverAssignments {...{ backend, auth, data, reload }} />
       <WriteAudit backend={backend} auth={auth} initial={data?.auditWrites} />
       <details>
         <summary>Últimas ações</summary>
@@ -160,6 +162,68 @@ function WriteAudit({ backend, auth, initial }) {
         Próxima
       </button>
       {error && <p role="alert">{error}</p>}
+    </details>
+  );
+}
+
+function DriverAssignments({ backend, auth, data, reload }) {
+  const [message, setMessage] = useState(''),
+    [busy, setBusy] = useState(false);
+  const users = (data?.accounts ?? []).filter((u) => u.roles.includes('driver'));
+  if (!users.length) return null;
+  const d = data.driverAssignments ?? {};
+  return (
+    <details>
+      <summary>Vincular conta de motorista</summary>
+      {(d.assignments ?? []).map((a) => (
+        <p key={a.userId}>
+          {users.find((u) => u.id === a.userId)?.username ?? 'Conta'} ·{' '}
+          {(d.drivers ?? []).find((v) => v.partyId === a.driverPartyId)?.name ?? a.driverPartyId ?? 'Sem vínculo'}
+        </p>
+      ))}
+      <form
+        className="field-grid"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const input = Object.fromEntries(new FormData(e.currentTarget));
+          setBusy(true);
+          try {
+            await backend.action({ screenId: 'settings', action: 'assignDriver', input, auth });
+            setMessage('Vínculo atualizado.');
+            reload();
+          } catch (e) {
+            setMessage(e.message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <label>
+          Conta
+          <select name="userId" required>
+            {users.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.username}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Motorista
+          <select name="driverPartyId">
+            <option value="">Sem vínculo</option>
+            {(d.drivers ?? [])
+              .filter((v) => v.status !== 'inactive')
+              .map((v) => (
+                <option key={v.partyId} value={v.partyId}>
+                  {v.name}
+                </option>
+              ))}
+          </select>
+        </label>
+        <button disabled={busy}>Salvar vínculo</button>
+      </form>
+      <p role="status">{message}</p>
     </details>
   );
 }

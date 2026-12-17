@@ -74,6 +74,11 @@ test('assistente, telemetria, vigilância e auditoria com GPS simulado e SQLite 
     await expect(page.getByText('12.5 V')).toBeVisible();
     await page.getByText('Vigiar veículo estacionado').click();
     await expect(page.getByText('Desativar vigilância')).toBeVisible();
+    await expect(page.getByLabel('Até', { exact: true })).toHaveCount(1);
+    await page.getByText('Consultar histórico de alertas').click();
+    await expect(page.getByLabel('Alertas até', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Consultar alertas', exact: true }).click();
+    await expect(page.getByText(/alertas encontrados/)).toBeVisible();
     await page.getByText('Controle de partida e auditoria').click();
     await page.getByRole('combobox', { name: 'Operação', exact: true }).selectOption('release');
     await page.getByLabel(/Repita a placa/).fill('ABC1D23');

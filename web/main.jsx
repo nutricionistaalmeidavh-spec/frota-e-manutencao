@@ -1,6 +1,9 @@
 import { Activation } from './activation.jsx';
 import { ReadingHistory } from './reading-history.jsx';
 import { Accounts, SignedDocuments } from './accounts.jsx';
+import { DriverWorkspace } from './driver-workspace.jsx';
+import { FleetAdministration } from './fleet-administration.jsx';
+import { BackupSettings } from './backup-settings.jsx';
 import { CompanySettings } from './company-settings.jsx';
 import './p6.css';
 import {
@@ -626,6 +629,7 @@ function App() {
                 />
               )}
               <MobileAccess auth={auth} />
+              <BackupSettings auth={auth} />
               {!backend.paired && (
                 <SignedDocuments data={data} auth={auth} backend={backend} reload={() => setRefresh((n) => n + 1)} />
               )}
@@ -677,6 +681,12 @@ function App() {
                   <AnalyticsWorkspace backend={backend} auth={auth} initial={data} />
                 </Suspense>
               )}
+              {screen === 'driver-workspace' && (
+                <DriverWorkspace {...{ backend, auth, data }} reload={() => setRefresh((n) => n + 1)} />
+              )}
+              {screen === 'fleet-administration' && (
+                <FleetAdministration {...{ backend, auth, data, permitted }} reload={() => setRefresh((n) => n + 1)} />
+              )}
               {screen === 'tracking' && (
                 <Suspense fallback={<p role="status">Carregando rastreamento…</p>}>
                   <TrackingWorkspace backend={backend} auth={auth} initial={data} />
@@ -697,6 +707,8 @@ function App() {
               )}
               {screen !== 'overview' &&
                 screen !== 'fleet-import' &&
+                screen !== 'fleet-administration' &&
+                screen !== 'driver-workspace' &&
                 screen !== 'tracking' &&
                 screen !== 'field' &&
                 screen !== 'analytics' &&

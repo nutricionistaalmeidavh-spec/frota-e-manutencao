@@ -38,16 +38,30 @@ export function createFieldService({ persistence, fleet, checklists }) {
   async function availability(vehicleRecords, inspections) {
     const running = (collection, key, status) =>
       queries.select(collection, { fields: [key], where: [['status', 'eq', status]] });
-    const [v, work, services, freights, equipment, latest] = await Promise.all([
+    const [v, work, services, freights, equipment, latest, rents] = await Promise.all([
       vehicleRecords ?? fleet.vehicles.list(),
       running('maintenance.work-orders', 'assetId', 'in-progress'),
       running('commercial.service-orders', 'assetId', 'in-progress'),
       running('freight.orders', 'vehicleAssetId', 'in-transit'),
       persistence.listRecords('fleet.equipment'),
       inspections ?? latestInspections(),
+      queries.select('fleet.rentals', {
+        fields: ['assetId'],
+        where: [
+          ['status', 'eq', 'active'],
+          ['from', 'lte', new Date().toISOString().slice(0, 10)],
+        ],
+      }),
     ]);
     const now = Date.now();
-    const busy = new Set([...work, ...services].map((x) => x.assetId).concat(freights.map((x) => x.vehicleAssetId)));
+    const busy = new Set(
+      [...work, ...services]
+        .map((x) => x.assetId)
+        .concat(
+          freights.map((x) => x.vehicleAssetId),
+          rents.map((x) => x.assetId),
+        ),
+    );
     const rejected = new Set(latest.filter(failed).map((x) => x.assetId));
     const overdue = new Set(
       equipment

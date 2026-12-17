@@ -6,7 +6,7 @@ $stage=Join-Path $root 'release\FrotaServer'
 $archive=Join-Path $root 'release\ArtiSys-Frota-Server.zip'
 if(Test-Path $stage){Remove-Item $stage -Recurse -Force}
 New-Item -ItemType Directory -Force $stage | Out-Null
-foreach($part in @('runtime','src','shared','migrations','seeds','branding','persistence','electron','dist','package.json','package-lock.json')){
+foreach($part in @('runtime','src','shared','migrations','seeds','branding','persistence','electron','dist','tooling','package.json','package-lock.json')){
  Copy-Item (Join-Path $root $part) $stage -Recurse -Force
 }
 Copy-Item (Join-Path $PSScriptRoot 'install-backend-service.ps1') $stage

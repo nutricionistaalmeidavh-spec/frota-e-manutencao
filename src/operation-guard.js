@@ -37,15 +37,23 @@ export function createOperationGuard({ persistence, assertVehicle, blocked }) {
           [field, 'eq', assetId],
         ],
       });
-    const [maintenance, services, freights] = await Promise.all([
+    const [maintenance, services, freights, rents] = await Promise.all([
       using('maintenance.work-orders', 'assetId', 'in-progress'),
       using('commercial.service-orders', 'assetId', 'in-progress'),
       using('freight.orders', 'vehicleAssetId', 'in-transit'),
+      queries.select('fleet.rentals', {
+        where: [
+          ['assetId', 'eq', assetId],
+          ['status', 'eq', 'active'],
+          ['from', 'lte', new Date().toISOString().slice(0, 10)],
+        ],
+      }),
     ]);
     const occupied =
       maintenance.some((r) => !(screen === 'work-orders' && r.$id === input.id)) ||
       services.some((r) => !(screen === 'service-orders' && r.$id === input.id)) ||
       freights.some((r) => !(screen === 'freights' && r.$id === input.id));
+    if (rents.length && screen !== 'work-orders') throw Error('Veículo em locação ativa.');
     if (occupied) throw Error('Veículo indisponível: ocupado em manutenção, serviço externo ou outra viagem.');
   };
 }

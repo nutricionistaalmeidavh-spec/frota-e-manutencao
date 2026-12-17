@@ -46,6 +46,7 @@ export function createVehicleService({ persistence, fleet }) {
           ((['maintenance.work-orders', 'commercial.service-orders', 'freight.orders'].includes(r.collection) &&
             !['completed', 'cancelled'].includes(r.status)) ||
             (r.collection === 'fleet.tires' && r.status === 'installed') ||
+            (r.collection === 'fleet.rentals' && r.status === 'active') ||
             (r.collection === 'tracking.links' && r.status === 'active')),
       )
     )

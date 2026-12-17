@@ -35,6 +35,18 @@ export async function eventBatches(ids, range, fetchBatch) {
   return result;
 }
 
+export function alertSeverity(alert) {
+  const text = String(alert?.alert ?? '');
+  if (
+    /SOS|Acidente|Interferência|Alimentação interrompida|Desligamento|violação|reboque|Perda de sinal sob vigilância/i.test(
+      text,
+    )
+  )
+    return 'critical';
+  if (/Movimento|Ignição|Bateria baixa|Protocolo divergente|Perda de conexão|Vibração/i.test(text)) return 'warning';
+  return 'info';
+}
+const decorate = (item) => ({ ...item, severity: alertSeverity(item) });
 const labels = {
   geofenceEnter: 'Entrada em cerca',
   geofenceExit: 'Saída de cerca',
@@ -104,6 +116,7 @@ export function createWatch(persistence, api) {
         if (
           !p ||
           !e.id ||
+          typeof e.type !== 'string' ||
           !Number.isFinite(Date.parse(e.eventTime)) ||
           Date.parse(e.eventTime) < Date.parse(p.linkedAt)
         )
@@ -155,7 +168,38 @@ export function createWatch(persistence, api) {
     );
     return items
       .filter((x) => !x.id.startsWith('position-') || !seen.has(x.deviceId + '-' + x.positionId + '-' + x.alert))
-      .slice(0, 100);
+      .slice(0, 100)
+      .map(decorate);
   }
-  return { sync, list, remember, fences: () => recent };
+  async function search({ from, to, assetId, severity, text = '', offset = 0, limit = 50 } = {}) {
+    const a = Date.parse(from),
+      b = Date.parse(to);
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b < a || b - a > 31 * 86400000)
+      throw Error('Informe um período de até 31 dias.');
+    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100)
+      throw Error('Paginação inválida.');
+    if (severity && !['critical', 'warning', 'info'].includes(severity)) throw Error('Severidade inválida.');
+    const where = [
+      ['at', 'gte', new Date(a).toISOString()],
+      ['at', 'lte', new Date(b).toISOString()],
+    ];
+    if (assetId) where.push(['assetId', 'eq', String(assetId)]);
+    const candidates = await queries.select(collection, { where, orderBy: 'at', desc: true, limit: 5001 });
+    const q = String(text).trim().toLocaleLowerCase('pt-BR').slice(0, 120);
+    const matched = candidates
+      .slice(0, 5000)
+      .map((r) => decorate(r.payload))
+      .filter(
+        (x) =>
+          (!severity || x.severity === severity) &&
+          (!q ||
+            [x.alert, x.assetId, x.ack?.by].some((v) =>
+              String(v ?? '')
+                .toLocaleLowerCase('pt-BR')
+                .includes(q),
+            )),
+      );
+    return { rows: matched.slice(offset, offset + limit), total: matched.length, truncated: candidates.length > 5000 };
+  }
+  return { sync, list, search, remember, fences: () => recent };
 }

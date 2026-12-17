@@ -5,6 +5,10 @@ O projeto é público em https://github.com/nutricionistaalmeidavh-spec/frota-e-
 ## Para o operador
 O aplicativo verifica novidades ao iniciar e a cada 5 minutos. Se houver versão nova, exibe "Baixar agora"; depois de baixar, "Atualizar e reiniciar". O usuário também pode escolher "Depois". Nunca força download ou reinicialização. Antes de instalar, faz backup local obrigatório e fecha o banco de forma controlada. Dados, usuários e backups permanecem em `app.getPath('userData')/data`; não ficam no diretório de instalação.
 
+### Instalações com servidor gerenciado
+
+A abertura também verifica a release. Nesse modo, o aplicativo informa a atualização e permite abrir a release para baixar os pacotes correspondentes. O download e a instalação isolada do desktop são bloqueados: a atualização do servidor e do desktop deve ser coordenada pelo administrador, com backup e compatibilidade de versões. Não há download silencioso.
+
 ## Publicação
 
 A publicação é manual: abra [Actions → Validar, empacotar e publicar Frota](https://github.com/nutricionistaalmeidavh-spec/frota-e-manutencao/actions/workflows/entrega-frota-standalone.yml), clique em **Run workflow**, selecione `main` e marque `publish_release` (desmarcado por padrão). Sem marcar, a execução valida e gera artefatos, sem publicar. Push e merge não publicam releases. O CI continua automático e não publica. O workflow manual:

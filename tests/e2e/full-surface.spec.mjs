@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 const contract = JSON.parse(await readFile(new URL('../../qa/product-contract.json', import.meta.url), 'utf8'));
-test('todas as 11 telas renderizam e expõem navegação consistente', async ({ page }, testInfo) => {
+test('todas as telas contratuais renderizam e expõem navegação consistente', async ({ page }, testInfo) => {
   await page.goto('/');
   await page.getByTestId('password').fill('Qa-Browser-2026!');
   await page.getByTestId('auth-submit').click();

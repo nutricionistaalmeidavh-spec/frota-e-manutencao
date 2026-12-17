@@ -135,6 +135,7 @@ export function TrackingWorkspace({ backend, auth, initial }) {
     vehicles = data?.vehicles ?? [],
     linked = rows.find((r) => r.payload.assetId === asset)?.payload;
   const [filter, setFilter] = useState('');
+  const [tv, setTv] = useState(false);
   const visible = useMemo(() => (filter ? rows.filter((r) => matchWatch(r, filter)) : rows), [rows, filter]);
   const lookup = useMemo(() => (mapFile ? createStreetLookup(mapFile) : null), [mapFile]);
   const [streets, setStreets] = useState({});
@@ -190,6 +191,42 @@ export function TrackingWorkspace({ backend, auth, initial }) {
     setOrderId('');
     setOrderFence('');
   }, []);
+  if (tv)
+    return (
+      <section className="tracking-tv" role="region" aria-label="Painel TV">
+        <div className="section-header">
+          <h2>Monitoramento da frota · {status.online ? 'Servidor conectado' : 'Servidor indisponível'}</h2>
+          <button onClick={() => setTv(false)}>Sair do modo TV</button>
+        </div>
+        <div className="tracking-kpis">
+          {stats.map(([label, n, tone]) => (
+            <div className="semantic-card" data-tone={tone} key={label}>
+              <span>{label}</span>
+              <strong>{n}</strong>
+            </div>
+          ))}
+        </div>
+        <MapView
+          rows={rows}
+          points={noPoints}
+          playback={0}
+          areas={data?.geofences ?? noAreas}
+          mapFile={mapFile}
+          asset={asset}
+          onSelect={chooseAsset}
+        />
+        <h3>Alertas ativos</h3>
+        <div className="tracking-tv-alerts">
+          {rows
+            .filter((r) => r.payload.alert)
+            .map(({ payload: p }) => (
+              <p key={p.assetId}>
+                {p.plate} · {p.alert}
+              </p>
+            ))}
+        </div>
+      </section>
+    );
   return (
     <section className="content-panel tracking-workspace">
       <div className="section-header">
@@ -205,6 +242,9 @@ export function TrackingWorkspace({ backend, auth, initial }) {
               : 'Rastreamento não configurado'}
         </span>
       </div>
+      <button type="button" className="secondary" onClick={() => setTv(true)}>
+        Modo painel TV
+      </button>
       {error && (
         <div className="notice notice-error" role="alert">
           {error}
@@ -235,6 +275,7 @@ export function TrackingWorkspace({ backend, auth, initial }) {
       <FleetWatch
         acknowledge={admin ? (x) => run(() => call('acknowledge', { id: x.id, assetId: x.assetId })) : null}
         history={data?.alertHistory}
+        searchAlerts={(input) => call('searchAlerts', input)}
         rows={rows}
         filter={filter}
         setFilter={(v) => {
@@ -371,6 +412,14 @@ export function TrackingWorkspace({ backend, auth, initial }) {
           onClick={() => run(async () => download(await call('export', range())), { reload: false })}
         >
           Exportar CSV
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          disabled={busy || !linked || !status.online}
+          onClick={() => run(async () => download(await call('telemetryReport', range())), { reload: false })}
+        >
+          Exportar indicadores de telemetria
         </button>
       </div>
       {history && (

@@ -2,7 +2,7 @@ import { commercialLicense, licensedBackend } from '../runtime/commercial-licens
 import { readFile } from 'node:fs/promises';
 import { gpsBackupProvider } from '../runtime/pg-backup.mjs';
 import { supervise } from '../runtime/supervisor.mjs';
-import { app, BrowserWindow, ipcMain, Tray, Menu, Notification, safeStorage, dialog } from 'electron';
+import { app, BrowserWindow, ipcMain, Tray, Menu, Notification, safeStorage, dialog, shell } from 'electron';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStandaloneHost } from '../runtime/host.mjs';
@@ -11,6 +11,7 @@ import { createDesktopTracking } from './tracking-desktop.mjs';
 import { createMobileAccess } from '../runtime/mobile-access.mjs';
 import { connectLocalService } from '../runtime/local-rpc.mjs';
 import { dpapiStorage } from '../runtime/dpapi-storage.mjs';
+import { backupSettings } from '../runtime/backup-settings.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 let host;
@@ -48,6 +49,7 @@ else
         manageRelay: !remote,
       });
       const backupDir = join(dataDir, 'backups');
+      const backupPrefs = backupSettings(dataDir);
       if (!remote) host = await createStandaloneHost({ dataDir, backupDir, trackingApi: tracking.api });
       const license = remote?.license ?? commercialLicense({ root: dataDir, required, storage });
       const backend = remote?.backend ?? licensedBackend(host.backend, license);
@@ -75,7 +77,7 @@ else
             }
           },
           tracking.getConfig,
-          { gpsBackup: gpsBackupProvider() },
+          { gpsBackup: gpsBackupProvider(), external: backupPrefs.destination },
         );
       if (!remote)
         mobileController = createMobileAccess({
@@ -98,6 +100,26 @@ else
         if (!session?.user?.roles?.includes('admin'))
           throw Error('Somente administradores podem ativar acesso pelo celular.');
       };
+      ipcMain.handle('artisys:backup:status', async (e, { auth }) => {
+        assertSender(e);
+        await requireDesktopSession(auth);
+        return remote
+          ? remote.control('backup.status', { auth })
+          : { external: await backupPrefs.destination(), health: stopSupervisor?.status() };
+      });
+      ipcMain.handle('artisys:backup:configure', async (e, { auth, clear }) => {
+        assertSender(e);
+        await requireDesktopSession(auth);
+        let external = null;
+        if (!clear) {
+          const selected = await dialog.showOpenDialog(window, { properties: ['openDirectory', 'createDirectory'] });
+          if (selected.canceled) return null;
+          external = selected.filePaths[0];
+        }
+        return remote
+          ? remote.control('backup.configure', { auth, input: { external } })
+          : { external: await backupPrefs.configure(external), health: stopSupervisor?.status() };
+      });
       ipcMain.handle('artisys:tracking:relay', async (e, { auth, input }) => {
         assertSender(e);
         await requireDesktopSession(auth);
@@ -161,6 +183,7 @@ else
         ipcMain,
         getWindow: () => window,
         managed: !!remote,
+        openRelease: (url) => shell.openExternal(url),
         prepareInstall: async () => {
           if (!host) throw new Error('Banco de dados indisponivel');
           await mobileController?.stop();

@@ -160,6 +160,7 @@ try {
     const rotated = await call('tracking', 'link', { assetId: A });
     assert.equal(rotated.deviceId, a.deviceId);
     assert.notEqual(rotated.identifier, a.identifier);
+    assert.equal((await byAsset(A)).position, null, 'old fix not displayed after identifier rotation');
     assert.equal((await load('fleet')).rows.find((x) => x.payload.assetId === A).payload.odometer, 1000);
     assert.ok((await call('tracking', 'history', range)).points.length > 0, 'history survived rotation');
     console.log(

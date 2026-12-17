@@ -1,14 +1,14 @@
 # Matriz funcional — ArtiSys Frota + Manutenção
 
-Fonte: [qa/product-contract.json](../qa/product-contract.json), revisão 04/12/2026. **31 telas e 82 ações contratuais**. Os identificadores abaixo são contratos de software, não uma lista de todos os botões; telas sem ações contratuais podem exibir indicadores e consultas.
+Fonte: [qa/product-contract.json](../qa/product-contract.json), revisão 17/12/2026. **33 telas e 98 ações contratuais**. Os identificadores abaixo são contratos de software, não uma lista de todos os botões; telas sem ações contratuais podem exibir indicadores e consultas.
 
 | Tela | ID | Ações no contrato |
 | --- | --- | --- |
 | Visão geral | `overview` | Consulta / visualização |
 | Frota | `fleet` | `save`, `remove`, `purge`, `reactivate` |
-| Rastreamento | `tracking` | `guard`, `starterLog`, `starter`, `link`, `revoke`, `history`, `export`, `geofence`, `associate`, `orderHistory` |
+| Rastreamento | `tracking` | `acknowledge`, `manualRelease`, `guard`, `starterLog`, `starter`, `link`, `revoke`, `history`, `export`, `geofence`, `associate`, `orderHistory`, `searchAlerts`, `telemetryReport` |
 | Leituras | `readings` | `save` |
-| Abastecimentos | `fuelings` | `create` |
+| Abastecimentos | `fuelings` | `correct`, `create` |
 | Pneus | `tires` | `save`, `install`, `remove` |
 | Documentos | `documents` | `save` |
 | Fornecedores | `suppliers` | `save` |
@@ -34,7 +34,9 @@ Fonte: [qa/product-contract.json](../qa/product-contract.json), revisão 04/12/2
 | Financeiro | `finance` | `addExpense` |
 | Relatórios | `reports` | `csv`, `issue`, `preview`, `emit`, `download`, `saveFavorite`, `removeFavorite`, `dossier`, `saveDossier`, `emitDossier` |
 | Importação | `fleet-import` | `preview`, `apply` |
-| Configurações | `settings` | `backup`, `restore`, `saveCompany` |
+| Configurações | `settings` | `signedDocument`, `account`, `backup`, `restore`, `saveCompany`, `assignDriver` |
+| Gestão de frota | `fleet-administration` | `obligation`, `obligationStatus`, `rental`, `rentalStatus`, `measurement`, `receive` |
+| Área do motorista | `driver-workspace` | `event` |
 
 ## Regras canônicas
 
