@@ -123,12 +123,13 @@ export function createMaintenanceService({ persistence, fleet, assertVehicle, ve
       throw new Error('A ordem de serviço mudou. Reabra antes de continuar.');
     if (current.payload.status !== 'in-progress') throw new Error('Only in-progress work order can complete.');
     const v = await assertVehicle(current.payload.assetId);
-    let meterReading = input.meterReading;
+    let meterReading = input.meterReading,meterMetric=null;
     if (current.payload.type === 'preventive' && current.payload.sourceRef) {
       const plan = required(await plans.get(current.payload.sourceRef), 'Preventive plan');
       if (plan.payload.assetId !== current.payload.assetId) throw new Error('Plano não pertence ao veículo da OS.');
       const metric = plan.payload.trigger.metric;
       if (metric !== 'calendar-days') {
+        meterMetric=metric;
         const currentReading = Number(v.payload[metric] ?? 0);
         meterReading = meterReading == null ? currentReading : Number(meterReading);
         if (!Number.isFinite(meterReading) || meterReading < currentReading)
@@ -137,7 +138,7 @@ export function createMaintenanceService({ persistence, fleet, assertVehicle, ve
     }
     await verifyParts(current.payload);
     const next = completeMaintenanceOrder(current.payload, { ...input, meterReading });
-    return orders.save(next, { expectedVersion: current.version });
+    return orders.save({...next,...(meterMetric?{meterMetric}:{})}, { expectedVersion: current.version });
   }
   const screens = {
     'preventive-plans': {

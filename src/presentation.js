@@ -1,3 +1,4 @@
+import {meterTimeline,gpsMeterSuggestion,correctMeter} from './meter-history.js';
 import { createDossierService } from './dossier.js';
 import { exportDossier } from './dossier-export.js';
 import { createReportingCenter } from './reporting-center.js';
@@ -125,8 +126,8 @@ export function createFleetMaintenancePresentation({
     },
     readings: {
       kind: 'table-form',
-      load: async () => ({ rows: await fleet.vehicles.list() }),
-      actions: { save: vehicles.recordReading },
+      load: async (ctx={})=>{const rows=await fleet.vehicles.list();if(!ctx.assetId)return {rows};if(!rows.some(r=>r.id===ctx.assetId))throw Error('Veículo não encontrado.');const canGPS=ctx.actor&&security.canAccess(ctx.actor.roles,'tracking:read');return {rows,timeline:await meterTimeline(persistence,ctx.assetId),suggestion:canGPS?await gpsMeterSuggestion(trackingApi,persistence,ctx.assetId):null}},
+      actions: { save: vehicles.recordReading,correct:(i,{actor}={})=>correctMeter(persistence,i,actor) },
     },
     ...maintenance.screens,
     schedule: createSchedule({ persistence, transport }),
@@ -212,7 +213,8 @@ export function createFleetMaintenancePresentation({
     },
     settings: {
       kind: 'settings',
-      load: async () => ({
+      load: async (ctx={}) => ({
+        auditWrites:await persistence.auditRecords?.(ctx.audit),
         signed: await recovery?.signed?.status(),
         accounts: await security.accounts(),
         audit: rows(await queries.select('security-audit', { orderBy: 'at', desc: true, limit: 50 })),

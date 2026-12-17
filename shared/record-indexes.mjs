@@ -10,6 +10,8 @@ export const RECORD_INDEXES = Object.freeze([
     fields: ['occurredAt', 'assetId', 'totalMinor', 'liters', 'odometer'],
   },
   { name: 'freight_vehicle', collection: 'freight.orders', fields: ['status', 'vehicleAssetId', 'odometerEnd'] },
+  {name:'freight_departure_meter',collection:'freight.orders',fields:['status','vehicleAssetId','odometerStart']},
+  {name:'order_meter',collection:'maintenance.work-orders',fields:['status','type','meterMetric','assetId','meterReading']},
   { name: 'freight_completed', collection: 'freight.orders', fields: ['status', 'completedAt'] },
   { name: 'order_asset', collection: 'maintenance.work-orders', fields: ['status', 'assetId'] },
   {

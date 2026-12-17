@@ -51,7 +51,7 @@ export function createVehicleService({ persistence, fleet }) {
     )
       throw Error('Veículo possui vínculos operacionais ativos.');
     return fleet.vehicles.save(
-      { ...current.payload, archivedAt: new Date().toISOString() },
+      { ...(await persistence.getRecord('fleet.vehicles',id)).payload, archivedAt: new Date().toISOString() },
       { expectedVersion: current.version },
     );
   }
@@ -67,7 +67,7 @@ export function createVehicleService({ persistence, fleet }) {
   async function reactivateVehicle({ id, expectedVersion }) {
     const current = await assertVehicle(id);
     if (expectedVersion != null && Number(expectedVersion) !== current.version) throw Error('Veículo atualizado.');
-    return fleet.vehicles.save({ ...current.payload, archivedAt: null }, { expectedVersion: current.version });
+    return fleet.vehicles.save({ ...(await persistence.getRecord('fleet.vehicles',id)).payload, archivedAt: null }, { expectedVersion: current.version });
   }
   async function saveVehicle(input) {
     const { expectedVersion, archivedAt: _archive, ...changes } = input ?? {};
@@ -103,7 +103,7 @@ export function createVehicleService({ persistence, fleet }) {
       assetId: id,
       plate,
       odometer: stored,
-      hourmeter,
+      hourmeter: raw && hourmeter===existing.payload.hourmeter?raw.payload.hourmeter:hourmeter,
       metadata: { ...existing?.payload.metadata, ...changes.metadata },
     };
     return fleet.vehicles.save(next, { expectedVersion: version });
@@ -120,8 +120,11 @@ export function createVehicleService({ persistence, fleet }) {
       throw new Error('Este veículo recebeu outra atualização. Reabra o registro antes de salvar.');
     const when = changes.recordedAt ? new Date(changes.recordedAt) : new Date();
     if (!Number.isFinite(when.getTime())) throw new Error('Data da leitura inválida.');
+    if(changes.odometer==null&&changes.hourmeter==null)throw Error('Informe ao menos uma leitura.');
+    if(odometer>current.odometer+50000&&current.odometer>0&&changes.confirmJump!==true)throw Error('Salto superior a 50.000 km. Confira e confirme a leitura.');
+    const raw=(await persistence.getRecord('fleet.vehicles',assetId)).payload;
     return fleet.vehicles.save(
-      { ...current, odometer, hourmeter, lastReadingAt: when.toISOString() },
+      { ...raw, odometer:changes.odometer==null||(odometer===current.odometer&&!changes.confirmMeasurement)?raw.odometer:odometer, hourmeter:changes.hourmeter==null||(hourmeter===current.hourmeter&&!changes.confirmMeasurement)?raw.hourmeter:hourmeter, lastReadingAt: when.toISOString() },
       { expectedVersion: existing.version },
     );
   }

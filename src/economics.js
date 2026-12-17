@@ -20,7 +20,7 @@ export function createEconomics({ persistence, fleet, ledger, commercial, transp
 
   async function measurements(period) {
     const windowed = (field) => (hasPeriod(period) ? periodWhere(field, period) : []);
-    const [fuel, departures, arrivals, readings] = await Promise.all([
+    const [fuel, departures, arrivals, readings,maintenance] = await Promise.all([
       queries.select('fleet.fuelings', {
         fields: ['assetId', 'odometer', 'occurredAt'],
         where: windowed('occurredAt'),
@@ -34,6 +34,7 @@ export function createEconomics({ persistence, fleet, ledger, commercial, transp
         where: windowed('completedAt'),
       }),
       queries.selectHistory('fleet.vehicles', { fields: ['odometer', 'lastReadingAt'] }),
+      queries.select('maintenance.work-orders',{fields:['assetId','meterReading','completedAt'],where:[['status','eq','completed'],['meterMetric','eq','odometer'],...windowed('completedAt')]}),
     ]);
     const result = [...fuel];
     for (const t of departures)
@@ -44,6 +45,7 @@ export function createEconomics({ persistence, fleet, ledger, commercial, transp
         result.push({ assetId: t.vehicleAssetId, odometer: t.odometerEnd, occurredAt: t.completedAt });
     for (const r of readings)
       if (r.lastReadingAt) result.push({ assetId: r.$id, odometer: r.odometer, occurredAt: r.lastReadingAt });
+    for(const o of maintenance)if(Number.isFinite(o.meterReading))result.push({assetId:o.assetId,odometer:o.meterReading,occurredAt:o.completedAt});
     return result;
   }
   async function occupation(period) {
