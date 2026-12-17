@@ -101,6 +101,7 @@
       "emitDossier"
     ],
     "settings": [
+      "signedDocument",
       "account",
       "backup",
       "restore",
@@ -171,6 +172,7 @@
       "save"
     ],
     "tracking": [
+      "acknowledge",
       "manualRelease",
       "guard",
       "starterLog",

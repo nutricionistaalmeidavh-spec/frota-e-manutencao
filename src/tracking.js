@@ -1,3 +1,4 @@
+import {writeLocks} from './write-locks.js'
 import {createWatch,signalState,eventBatches} from './watch.js'
 import {hardwareProfile,telemetry,warning,fingerprint,starterProfile,assertParked} from './hardware.js';
 import {createEntityRepository} from '../shared/core.mjs';
@@ -32,7 +33,7 @@ export function createTrackingService({persistence,fleet,security,api=unavailabl
  const links=createEntityRepository(persistence,{collection:'tracking.links',idOf:x=>x.assetId});
  const fences=createEntityRepository(persistence,{collection:'tracking.geofences'});
  const associations=createEntityRepository(persistence,{collection:'tracking.service-links'});
- let queue=Promise.resolve();const serial=fn=>{const p=queue.then(fn);queue=p.catch(()=>{});return p};
+ const queues=writeLocks();const serial=(i,fn)=>queues(['vehicle:'+i.assetId],fn)
  const requireApi=async()=>{const s=await api.status();if(!s.online)throw Error('Configure e inicie o Traccar antes de continuar.');return s};
  const linkFor=async id=>need(await links.get(String(id??'')),'Dispositivo não vinculado.');
 
@@ -86,7 +87,16 @@ export function createTrackingService({persistence,fleet,security,api=unavailabl
   return {range,points:unique,trips:trips.filter(r=>r.deviceId===deviceId).map(safeReport),stops:stops.filter(r=>r.deviceId===deviceId).map(safeReport),events:events.filter(r=>r.deviceId===deviceId&&['geofenceEnter','geofenceExit'].includes(r.type)).map(r=>({id:r.id,type:r.type,eventTime:date(r.eventTime),geofenceId:r.geofenceId})),truncated:raw.length>=10000};
  }
  const actions={
-  guard:i=>serial(async()=>{
+  acknowledge:async(i,{actor}={})=>{
+   if(!actor?.roles?.includes('admin'))throw Error('Somente administrador.')
+   const row=await persistence.getRecord('tracking.alerts',String(i.id))
+   if(!row)throw Error('Alerta inexistente.')
+   if(row.payload.ack)return row.payload.ack
+   const ack={at:new Date().toISOString(),by:actor.username}
+   await persistence.putRecord('tracking.alerts',row.id,{...row.payload,ack},{expectedVersion:row.version})
+   return ack
+  },
+  guard:i=>serial(i,async()=>{
    const r=await linkFor(i.assetId)
    if(!r.payload.active||typeof i.enabled!=='boolean'||r.payload.deviceId!==i.deviceId)throw Error('Atualize o vínculo.')
    const timeoutMinutes=Number(i.timeoutMinutes??3)
@@ -94,7 +104,7 @@ export function createTrackingService({persistence,fleet,security,api=unavailabl
    await links.save({...r.payload,timeoutMinutes,guardedAt:i.enabled?new Date().toISOString():null},{expectedVersion:r.version})
    return {enabled:i.enabled}
   }),
-  manualRelease:(i,{actor}={})=>serial(async()=>{
+  manualRelease:(i,{actor}={})=>serial(i,async()=>{
    if(!actor?.roles?.includes('admin')||!security)throw Error('Administrador necessário.')
    await security.confirmPassword(actor,i.password)
    const link=(await linkFor(i.assetId)).payload
@@ -112,7 +122,7 @@ export function createTrackingService({persistence,fleet,security,api=unavailabl
    return (await logs.list()).map(x=>x.payload).filter(x=>x.assetId===i.assetId)
     .sort((a,b)=>b.at.localeCompare(a.at)).slice(0,20)
   },
-  starter:(i,{actor}={})=>serial(async()=>{
+  starter:(i,{actor}={})=>serial(i,async()=>{
    const assetId=String(i.assetId??'')
    const action=['inhibit','release'].includes(i.mode)?i.mode:'invalid'
    const audit={id:crypto.randomUUID(),at:new Date().toISOString(),assetId,action,actor:actor?.username,actorId:actor?.id,deviceId:Number.isSafeInteger(i.deviceId)?i.deviceId:null}
@@ -148,7 +158,7 @@ export function createTrackingService({persistence,fleet,security,api=unavailabl
    }
   }),
 
-  link:i=>serial(async()=>{
+  link:i=>serial(i,async()=>{
    const s=await requireApi(),assetId=String(i.assetId??'');
    const vehicle=need(await fleet.vehicles.get(assetId),'Veículo não encontrado.').payload,old=await links.get(assetId);
    if(vehicle.archivedAt)throw Error('Veículo arquivado não pode receber um novo rastreador.');
@@ -163,7 +173,7 @@ export function createTrackingService({persistence,fleet,security,api=unavailabl
    if(hardware)return {assetId,deviceId:remote.id,hardware};
    return {assetId,identifier:secret,serverUrl:s.publicUrl||'',deviceId:remote.id};
   }),
-  revoke:i=>serial(async()=>{await requireApi();const r=await linkFor(i.assetId);if(!r.payload.active)return {revoked:true};
+  revoke:i=>serial(i,async()=>{await requireApi();const r=await linkFor(i.assetId);if(!r.payload.active)return {revoked:true};
    if(starterProfile(r.payload)){
     const entry=(await logs.list()).map(x=>x.payload).filter(x=>x.deviceId===r.payload.deviceId&&x.result!=='Recusado').sort((a,b)=>b.at.localeCompare(a.at))[0]
     if(entry&&(entry.action!=='release'||!['Liberação presencial registrada','Saída confirmada'].includes(entry.result)))throw Error('Libere a partida e verifique o veículo antes de revogar.')
@@ -171,14 +181,14 @@ export function createTrackingService({persistence,fleet,security,api=unavailabl
    await api.updateDevice(r.payload.deviceId,{uniqueId:identifier(),disabled:true});await links.save({...r.payload,active:false,revokedAt:new Date().toISOString()},{expectedVersion:r.version});return {revoked:true}}),
   history,
   export:async i=>{const r=await history(i);if(r.truncated)throw Error('Período contém mais de 10 mil posições. Reduza o intervalo.');return exportCsv(['data GPS','latitude','longitude','km/h','bateria','recebimento'],r.points.map(p=>[p.fixTime,p.latitude,p.longitude,p.speedKmh,p.battery,p.serverTime]))},
-  geofence:i=>serial(async()=>{
+  geofence:i=>serial(i,async()=>{
    await requireApi();const r=await linkFor(i.assetId);if(!r.payload.active)throw Error('Dispositivo revogado.');
    const name=String(i.name??'').trim(),lat=Number(i.latitude),lon=Number(i.longitude),radius=Number(i.radius);
    if(!name||name.length>120||i.latitude===''||i.longitude===''||!finite(lat)||!finite(lon)||Math.abs(lat)>90||Math.abs(lon)>180||!finite(radius)||radius<50||radius>10000)throw Error('Informe nome, coordenadas e raio entre 50 e 10.000 metros.');
    const remote=await api.createGeofence({name,area:'CIRCLE ('+lat+' '+lon+', '+radius+')'});
    try{await api.assignGeofence(r.payload.deviceId,remote.id);return await fences.save({id:String(remote.id),geofenceId:remote.id,assetId:r.payload.assetId,name,latitude:lat,longitude:lon,radius},{expectedVersion:0})}catch(e){await api.deleteGeofence(remote.id).catch(()=>{});throw e}
   }),
-  associate:i=>serial(async()=>{
+  associate:i=>serial(i,async()=>{
    const r=await linkFor(i.assetId),order=need(await persistence.getRecord('commercial.service-orders',String(i.orderId??'')),'OS comercial não encontrada.').payload;
    if(order.assetId!==r.payload.assetId)throw Error('A OS pertence a outro veículo.');
    const prior=await associations.get(order.id);let geofenceId=null;

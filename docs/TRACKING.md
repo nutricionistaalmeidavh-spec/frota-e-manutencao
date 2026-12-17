@@ -76,3 +76,17 @@ Se houver inibição anterior, solicite verificação presencial por técnico ha
 A aplicação verifica diariamente a cópia SQLite e conserva 14 cópias automáticas locais. O instalador novo agenda o backup GPS às 3h. Para cópia adicional, defina ARTISYS_FROTA_BACKUP_DIR em nível de máquina, com destino existente e acessível à conta do usuário e ao SYSTEM. Confira separadamente as permissões e a restauração dos dois bancos. Uma cópia não substitui a outra.
 
 O instalador base leva os termos em docs/USO.txt. Para publicar uma versão com atualização verificada, configure FROTA_PUBLIC_KEY como variável e FROTA_SIGNING_KEY como segredo do CI, em PEM Ed25519. Mantenha a chave privada fora do aplicativo. A assinatura vincula versão e bytes do executável. Não há instalação automática sem confirmação. A publicação continua manual.
+
+## Operação sem janela
+
+Com Node 22.13+ ou 24, execute `npm ci` e `npm run build:web`. Inicialize o administrador no desktop e feche o aplicativo. Defina `FROTA_DATA_DIR` como a pasta que contém artisys-frota-manutencao.sqlite e execute `npm run serve`. Use um supervisor do sistema operacional para reinício automático. Só um processo pode usar a pasta. O serviço atende HTTPS em 127.0.0.1 na porta 8787. Para uma rede privada use `npm run serve -- --lan`, restrinja o firewall, confira a impressão digital do certificado e digite `parear` no terminal interativo. Comandos físicos ficam indisponíveis.
+
+No Windows, execute com o usuário que instalou o GPS para ler o token via DPAPI. Em instalação própria, indique em `FROTA_TOKEN_FILE` um arquivo legível somente pela conta do serviço. No desktop, use o diagnóstico para conferir portas locais e a renovação para o token gerenciado. Confira a primeira posição enviada pelo aparelho para validar o caminho externo. O WebSocket solicita atualização e a consulta periódica continua após quedas. Reconhecer o alerta registra o operador e preserva o histórico.
+
+Para reunir as cópias, configure `ARTISYS_FROTA_BACKUP_DIR` e mantenha ali o dump tracking-*.dump das últimas 24 horas. Confira os hashes do manifesto antes de restaurar o SQLite, seu diário e o PostgreSQL. São cópias em momentos distintos. Confira as posições entre os horários das cópias.
+
+## Documentos offline
+
+Configure chaves públicas Ed25519 PEM distintas nas variáveis de build `FROTA_LICENSE_PUBLIC_KEY` e `FROTA_INSPECTION_PUBLIC_KEY`. O emissor guarda a chave privada fora do aplicativo e executa `node tooling/sign-document.mjs entrada.json privada.pem documento.json`. Importe o resultado como administrador nas configurações. A licença é opcional.
+
+O JSON contém product (fleet-maintenance), kind (license ou inspection), installation (ID exibido), issuer, id e issuedAt em ISO 8601. Para licença, inclua holder e, se aplicável, expiresAt. Para laudo, inclua expiresAt, technician, vehicleId, deviceId, imeiSha256, linkedAt, model (FMB920) e firmware conforme o dispositivo. Em tests, registre identity, stationary, ignition, wiring, response, powerLoss, signalLoss e manualRelease como verdadeiros somente após aprovação em bancada. Troca de vínculo ou firmware invalida a correspondência. A assinatura não libera comandos físicos.

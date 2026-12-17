@@ -27,7 +27,7 @@ else app.whenReady().then(async()=>{
     lastNotice=Date.now()
     new Notification({title:'ArtiSys Frota',body}).show()
    }
-  })
+  },tracking.getConfig)
   mobileController=createMobileAccess({storage:safeStorage,dataDir:join(app.getPath('userData'),'data'),distDir:join(here,'../dist'),backend:host.backend});
   const requireDesktopSession=async(auth)=>{if(!auth?.sessionId||!auth?.token)throw Error('Entre no Windows para liberar o celular.');const session=await host.backend.validate(auth);if(!session?.user?.roles?.includes('admin'))throw Error('Somente administradores podem ativar acesso pelo celular.')};
   ipcMain.handle('artisys:tracking:relay',async(_e,{auth,input})=>{

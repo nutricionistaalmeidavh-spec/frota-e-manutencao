@@ -1,4 +1,5 @@
 import {createPrivateGps} from '../runtime/private-gps.mjs'
+import {diagnostics} from '../runtime/diagnostics.mjs'
 import {safeStorage} from 'electron';
 import {mkdir,readFile,writeFile,rename} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -12,7 +13,7 @@ export function createDesktopTracking({dataDir,resourceDir}){
  async function importProvisioned(){
   const command="$s=ConvertTo-SecureString ([IO.File]::ReadAllText((Join-Path $env:LOCALAPPDATA 'ArtiSys-GPS.dpapi'))); (New-Object Net.NetworkCredential('', $s)).Password"
   const {stdout}=await exec(ps,['-NoProfile','-NonInteractive','-Command',command],{windowsHide:true,timeout:10000})
-  await configure({token:stdout.trim()})
+  await configure({token:stdout.trim(),publicUrl:(await getConfig()).publicUrl})
  }
  const file=join(dataDir,'tracking-config.json'),script=join(resourceDir,'tracking-service.ps1');
  const relay=createPrivateGps(dataDir)
@@ -24,7 +25,7 @@ export function createDesktopTracking({dataDir,resourceDir}){
   }catch{return {}}
  }
  async function configure(input){
-  const config=validateTrackingConfig(input);
+  const config=validateTrackingConfig({...input,token:input.token||(await getConfig()).token});
   if(!safeStorage.isEncryptionAvailable())throw Error('O Windows não disponibilizou armazenamento seguro de credenciais.');
   const candidate=createTraccarClient({getConfig:async()=>config});
   await candidate.checkAccess();
@@ -42,15 +43,16 @@ export function createDesktopTracking({dataDir,resourceDir}){
  }
  let running=false;
  async function serviceControl(action){
+  if(action==='diagnose')return diagnostics(api,relay)
   if(action==='status')return {...await status(),relay:relay.status()};
-  if(process.platform!=='win32'||!['install','start','stop','tunnel','tunnel-stop','backup','restore','retention','hardware','phones'].includes(action))throw Error('Operação não permitida.');
+  if(process.platform!=='win32'||!['install','start','stop','tunnel','tunnel-stop','backup','restore','retention','hardware','phones','renew'].includes(action))throw Error('Operação não permitida.');
   if(running)throw Error('Já existe uma operação de serviço em andamento.');
   running=true;
   try{
    const arg='-NoProfile -ExecutionPolicy Bypass -File "'+script+'" -Action '+action;
    const command="$p=Start-Process -FilePath "+literal(ps)+" -ArgumentList "+literal(arg)+" -Verb RunAs -Wait -PassThru; exit $p.ExitCode";
    await exec(ps,['-NoProfile','-NonInteractive','-Command',command],{windowsHide:true,timeout:900000});
-   if(action==='install')await importProvisioned()
+   if(['install','renew'].includes(action))await importProvisioned()
    if(action==='phones')await relay.change(null)
    cachedStatus=null;return status();
   }catch{throw Error('A operação foi cancelada ou falhou. Confira os serviços e o log local da instalação.')}
@@ -61,5 +63,5 @@ export function createDesktopTracking({dataDir,resourceDir}){
   throw Error('Comandos remotos desativados até homologação técnica. Use a baixa presencial após verificação.')
  }
  const api=createTraccarClient({getConfig,configure,serviceControl,approveStarter});
- return Object.freeze({api,relay,configure:async input=>{await configure(input);return api.status()},status,serviceControl});
+ return Object.freeze({api,getConfig,relay,configure:async input=>{await configure(input);return api.status()},status,serviceControl});
 }
