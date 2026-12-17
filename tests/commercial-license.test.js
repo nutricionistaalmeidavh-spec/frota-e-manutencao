@@ -28,7 +28,10 @@ async function fixture(t) {
       fetchImpl: async (url, options) => {
         state.requests.push({ url, options });
         if (state.offline) throw Error('offline');
-        return Response.json(state.data, { status: state.status || 200 });
+        return Response.json(
+          new URL(url).pathname === '/v1/license/status' && state.statusData ? state.statusData : state.data,
+          { status: state.status || 200 },
+        );
       },
     });
   state.file = join(root, 'frota-activation.bin');
@@ -104,4 +107,23 @@ test('abertura consulta status, 503 permite offline somente até o vencimento', 
   s.time += 30001;
   assert.equal((await next.status()).active, false);
   assert.equal(s.requests.length, 2);
+});
+
+test('contrato real da Central FROTA: confirmação por status após consumir o código', async (t) => {
+  const s = await fixture(t);
+  delete s.data.active;
+  s.data.activatedAt = new Date(s.time).toISOString();
+  s.statusData = { active: true, product: 'FROTA', expiresAt: null };
+  const license = s.open();
+  assert.equal((await license.activate(input)).active, true);
+  assert.equal(new URL(s.requests[1].url).pathname, '/v1/license/status');
+});
+test('recibo sem active não libera o núcleo antes da confirmação', async (t) => {
+  const s = await fixture(t);
+  delete s.data.active;
+  s.data.activatedAt = new Date(s.time).toISOString();
+  s.statusData = { active: false, product: 'FROTA', expiresAt: null };
+  const license = s.open();
+  await assert.rejects(license.activate(input), /Licença inválida/);
+  assert.equal((await license.status()).active, false);
 });
