@@ -174,7 +174,10 @@ jobs:
   entrega:
     # Publica o MP4 final num branch próprio do repositório, para baixar sem a interface de artefatos.
     needs: film
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: frota-entrega-video-demo
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
