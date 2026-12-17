@@ -41,6 +41,11 @@ jobs:
         run: |
           $exe = Get-ChildItem release/ArtiSys-Frota-Setup-*.exe | Select-Object -First 1
           if (!$exe -or $exe.Length -gt 150MB) {throw 'Instalador base ausente ou acima de 150 MB'}
+      - name: Validar pacote de servidor opcional
+        shell: pwsh
+        run: |
+          ./scripts/package-backend.ps1 -Edition commercial
+          if (!(Test-Path release/ArtiSys-Frota-Server.zip)) { throw 'Pacote do servidor ausente' }
       - name: Guardar evidencias de QA
         if: always()
         uses: actions/upload-artifact@v4

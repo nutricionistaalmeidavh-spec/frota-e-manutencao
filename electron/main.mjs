@@ -1,5 +1,6 @@
 import {commercialLicense,licensedBackend} from '../runtime/commercial-license.mjs'
 import {readFile} from 'node:fs/promises'
+import {gpsBackupProvider} from '../runtime/pg-backup.mjs';
 import {supervise} from '../runtime/supervisor.mjs';
 import {app,BrowserWindow,ipcMain,Tray,Menu,Notification,safeStorage,dialog} from 'electron';
 import {join,dirname} from 'node:path';
@@ -44,7 +45,7 @@ else app.whenReady().then(async()=>{
     lastNotice=Date.now()
     new Notification({title:'ArtiSys Frota',body}).show()
    }
-  },tracking.getConfig)
+  },tracking.getConfig,{gpsBackup:gpsBackupProvider()})
   if(!remote)mobileController=createMobileAccess({storage,dataDir:join(app.getPath('userData'),'data'),distDir:join(here,'../dist'),backend});
   const assertSender=event=>{if(event.sender!==window?.webContents||event.senderFrame!==event.sender.mainFrame||!event.senderFrame.url.startsWith('file:'))throw Error('Origem IPC não autorizada.')}
   const requireDesktopSession=async(auth)=>{if(!auth?.sessionId||!auth?.token)throw Error('Entre no Windows para liberar o celular.');const session=await backend.validate(auth);if(!session?.user?.roles?.includes('admin'))throw Error('Somente administradores podem ativar acesso pelo celular.')};

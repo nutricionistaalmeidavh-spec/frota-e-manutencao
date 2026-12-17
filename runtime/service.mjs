@@ -7,6 +7,7 @@ import {createStandaloneHost} from './host.mjs'
 import {createMobileAccess} from './mobile-access.mjs'
 import {createPrivateGps} from './private-gps.mjs'
 import {createTraccarClient} from './traccar-client.mjs'
+import {gpsBackupProvider} from './pg-backup.mjs'
 import {supervise} from './supervisor.mjs'
 import {publishLocalService} from './local-rpc.mjs'
 import {dpapiStorage} from './dpapi-storage.mjs'
@@ -82,7 +83,7 @@ export async function startService({dataDir,port=8787,lan=false,storage,required
    try{await startMobile()}catch(e){notify('Acesso móvel: '+e.message)}
   }
   await relay.restore()
-  stop=supervise(host,join(dataDir,'backups'),notify,getConfig)
+  stop=supervise(host,join(dataDir,'backups'),notify,getConfig,{gpsBackup:gpsBackupProvider()})
   return {status:mobile.status(),close,newCode:()=>mobile.newCode().pairingCode}
  }catch(e){await close();throw e}
 }
