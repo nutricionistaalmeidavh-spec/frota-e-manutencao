@@ -110,17 +110,36 @@ export function commercialLicense({ required = false, root, storage, fetchImpl =
     if (!r || r.status >= 500) throw Error('Não foi possível acessar a Central ArtiSys. Confira a internet.');
     if (!r.ok) throw Error('Ativação recusada. Confira seu e-mail, o código e a validade da licença.');
     const data = await r.json();
+    const registered = typeof data.activatedAt === 'string' && Number.isFinite(Date.parse(data.activatedAt));
     if (
       data.product !== product ||
       data.accountEmail !== email ||
       typeof data.licenseId !== 'string' ||
       !data.licenseId ||
-      data.active !== true ||
+      (data.active !== true && (data.active !== undefined || !registered)) ||
       !validDate(data.expiresAt) ||
       (data.expiresAt && Date.parse(data.expiresAt) <= now())
     )
       throw Error('Licença inválida para o ArtiSys Frota.');
-    await save({ product, installationId: device, licenseId: data.licenseId, expiresAt: data.expiresAt, active: true });
+    await save({
+      product,
+      installationId: device,
+      licenseId: data.licenseId,
+      expiresAt: data.expiresAt,
+      active: data.active === true,
+    });
+    if (data.active !== true) {
+      // A Central atual consome o código e devolve activatedAt, mas não active.
+      // Guarde o recibo inativo para consultar a instalação sem consumir outro código.
+      nextCheck = 0;
+      const confirmed = await status();
+      if (!confirmed.active) {
+        if (confirmed.offline)
+          throw Error('Código aceito. Reconecte à internet e reabra o Frota para confirmar a licença, sem usar outro código.');
+        throw Error('Licença inválida para o ArtiSys Frota.');
+      }
+      return confirmed;
+    }
     return view();
   }
   return { required: true, status: () => serial(status), activate: (input) => serial(() => activate(input)) };
