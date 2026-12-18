@@ -7,6 +7,7 @@ import ExcelJS from 'exceljs';
 import { createStandaloneHost } from '../../runtime/host.mjs';
 import { createTraccarClient } from '../../runtime/traccar-client.mjs';
 import { sendDemoPosition, demoFrame } from '../../tooling/tracking-demo.mjs';
+import { seedExtendedFilm, filmScreenCatalog } from './film-fixture.mjs';
 test.use({
   viewport: { width: 1440, height: 900 },
   video: 'off',
@@ -57,7 +58,6 @@ const vehicles = [
     source: 'https://commons.wikimedia.org/wiki/File:MB_Arocs_2646_Kipper_mit_Ladekran_(Berlin,_2026).jpg',
   },
 ];
-const statePath = 'qa-artifacts/vehicle-film/state.json';
 test.describe.configure({ mode: 'serial' });
 let host,
   dir,
@@ -197,7 +197,7 @@ async function startGPS() {
 
 test('preparar banco da frota', async ({ page }) => {
   test.skip(process.env.FROTA_FILM !== '1', 'Gravação comercial opcional, sem rede no produto');
-  test.setTimeout(240000);
+  test.setTimeout(420000);
   await mkdir('qa-artifacts/vehicle-film', { recursive: true });
   const pause = (ms) => page.waitForTimeout(ms);
   await attachBackend(page.context());
@@ -422,7 +422,26 @@ test('preparar banco da frota', async ({ page }) => {
     await d.getByRole('button', { name: /Confirmar/ }).click();
     await expect(d).toHaveCount(0);
   }
+  await seedExtendedFilm(host.backend, auth);
   await startGPS();
+  // Dispositivo vinculado, mas sem posição: estado de falta de comunicação real.
+  await host.backend.action({ screenId: 'tracking', action: 'link', input: { assetId: 'CAM-04' }, auth });
+  // Inicie a OS depois do GPS para que o histórico durante o atendimento tenha posições.
+  const call = (screenId, action, input) => host.backend.action({ screenId, action, input, auth });
+  await call('service-orders', 'create', {
+    id: 'OS-GPS-FILM',
+    assetId: 'MUNCK-01',
+    customerId: 'CLI-0',
+    description: 'Atendimento GPS em andamento',
+    address: 'Distrito Industrial, Ribeirão Preto',
+    operator: 'Marcos Ferreira',
+    billingMode: 'hour',
+    rateMinor: 38000,
+    estimatedUnits: 3,
+    scheduledAt: new Date().toISOString(),
+  });
+  await call('service-orders', 'authorize', { id: 'OS-GPS-FILM' });
+  await call('service-orders', 'start', { id: 'OS-GPS-FILM' });
   console.log('[preparar] banco persistido');
 });
 async function planilhaCombustivel() {
@@ -465,7 +484,7 @@ async function planilhaCombustivel() {
 }
 test('gravar demonstração comercial e emitir relatórios', async ({ browser }, info) => {
   test.skip(process.env.FROTA_FILM !== '1', 'Gravação comercial opcional');
-  test.setTimeout(240000);
+  test.setTimeout(600000);
   const ctx = await browser.newContext({
     baseURL: 'http://127.0.0.1:4173',
     viewport: { width: 1440, height: 900 },
@@ -476,7 +495,7 @@ test('gravar demonstração comercial e emitir relatórios', async ({ browser },
   await attachBackend(ctx);
   await ctx.addInitScript(() => {
     try {
-      localStorage.setItem('artisys.frota.perfil', 'munck');
+      localStorage.setItem('artisys.frota.perfil', 'completo');
     } catch {}
     // Cursor visível na gravação: o vídeo do navegador não mostra o ponteiro do sistema.
     addEventListener('DOMContentLoaded', () => {
@@ -514,14 +533,17 @@ test('gravar demonstração comercial e emitir relatórios', async ({ browser },
   page.setDefaultNavigationTimeout(15000);
   const t0 = Date.now(),
     scenes = [];
-  let cur = null;
+  let cur = null,
+    screen = null;
   const at = () => (Date.now() - t0) / 1000;
-  const begin = (caption) => {
-    cur = { start: at(), caption };
+  const begin = (caption, id = screen) => {
+    if (cur) throw Error('Cena anterior não encerrada.');
+    cur = { start: at(), caption, screen, id };
     console.log('[cena] ' + caption);
   };
   const finish = () => {
     cur.end = at();
+    expect(cur.end - cur.start).toBeGreaterThan(1.5);
     scenes.push(cur);
     cur = null;
   };
@@ -540,8 +562,11 @@ test('gravar demonstração comercial e emitir relatórios', async ({ browser },
     const nav = page.getByTestId('nav-' + id);
     await click(nav);
     await expect(nav).toHaveClass(/on/);
+    await expect(page.locator('.page-heading')).toHaveAttribute('data-screen', id);
     await expect(page.locator('main h1')).toBeVisible();
-    await pause(500);
+    screen = id;
+    await page.locator('main h1').scrollIntoViewIfNeeded();
+    await pause(650);
   };
   const save = async (button, filename) => {
     const event = page.waitForEvent('download', { timeout: 15000 });
@@ -556,7 +581,7 @@ test('gravar demonstração comercial e emitir relatórios', async ({ browser },
     await page.getByTestId('username').fill('gestor');
     await page.getByTestId('password').fill('frota-qa-film-2026');
     await page.getByTestId('auth-submit').click();
-    await expect(page.getByTestId('nav-freights')).toHaveCount(0);
+    await expect(page.getByTestId('nav-freights')).toBeVisible();
     // Preparação fora do vídeo final: mapa offline carregado antes da cena.
     await go('tracking');
     await expect(page.getByText('Servidor conectado', { exact: true })).toBeVisible();
@@ -594,29 +619,116 @@ test('gravar demonstração comercial e emitir relatórios', async ({ browser },
 
     await go('tracking');
     await page.locator('main h1').scrollIntoViewIfNeeded();
-    begin('Onde cada caminhão está, com o endereço e não a coordenada');
-    await point(page.locator('.place-cell').first());
+    begin('GPS de demonstração em tempo real · estado, velocidade e endereço', 'tracking-live');
+    const table = page.locator('.tracking-workspace table').first();
+    await expect(table).toContainText(vehicles[0].plate);
+    await expect(table).toContainText(vehicles[1].plate);
+    await expect(table).toContainText('km/h');
+    await point(table);
     await pause(3200);
+    // Observe uma atualização recebida do servidor, não apenas espere um mapa estático.
+    const currentPosition = async () => {
+      const data = await host.backend.load({ screenId: 'tracking', auth });
+      return data.rows.find((r) => r.payload.assetId === 'MUNCK-01')?.payload.position?.id;
+    };
+    const previous = await currentPosition();
+    expect(previous).toBeTruthy();
     await click(page.getByRole('button', { name: 'Mapa em tela cheia', exact: true }));
-    await expect(page.locator('.map-expanded')).toBeVisible();
+    await expect(page.locator('.map-expanded .maplibregl-canvas')).toBeVisible();
     await click(page.getByRole('button', { name: 'Centralizar posições', exact: true }));
-    await pause(4500);
+    await expect
+      .poll(
+        async () => {
+          const next = await currentPosition();
+          return Boolean(next && next !== previous);
+        },
+        { timeout: 15000 },
+      )
+      .toBe(true);
+    await pause(6500);
     await click(page.getByRole('button', { name: 'Sair da tela cheia', exact: true }));
     finish();
 
-    begin('Histórico de trajetos e paradas, com o km rodado');
-    await click(page.getByRole('button', { name: vehicles[0].plate, exact: true }));
+    begin('Painel TV · monitoramento da frota em tela grande', 'tracking-tv');
+    await click(page.getByRole('button', { name: 'Modo painel TV', exact: true }));
+    await expect(page.getByRole('region', { name: 'Painel TV' })).toBeVisible();
+    await expect(page.locator('.tracking-tv .maplibregl-canvas')).toBeVisible();
+    await pause(6500);
+    await click(page.getByRole('button', { name: 'Sair do modo TV' }));
+    await expect(table).toBeVisible();
+    finish();
+
+    begin('Vigilância, alertas reais da simulação e veículos sem comunicação', 'tracking-alerts');
+    await page.locator('.tracking-workspace > label select').selectOption('MUNCK-01');
+    await click(page.getByRole('button', { name: 'Vigiar veículo estacionado' }));
+    await expect(page.getByRole('button', { name: 'Desativar vigilância' })).toBeVisible();
+    await expect(page.locator('.watch-warning').filter({ hasText: 'Movimento com vigilância ativa' })).toBeVisible({
+      timeout: 20000,
+    });
+    await point(page.locator('.watch-warning').filter({ hasText: 'Movimento com vigilância ativa' }));
+    await pause(2600);
+    await click(page.getByRole('button', { name: 'Desativar vigilância' }));
+    await page.getByLabel('Exibir no mapa e na lista').selectOption('offline');
+    await expect(table).toContainText('QAF4A04');
+    await point(table);
+    await pause(2800);
+    await page.getByLabel('Exibir no mapa e na lista').selectOption('');
+    await click(page.getByText('Consultar histórico de alertas', { exact: true }));
+    await click(page.getByRole('button', { name: 'Consultar alertas', exact: true }));
+    await expect(page.getByText(/[1-9]\d* alertas encontrados/)).toBeVisible();
+    await pause(2800);
+    await click(page.getByText('Consultar histórico de alertas', { exact: true }));
+    finish();
+
+    begin('Histórico de trajetos, paradas e reprodução no mapa', 'tracking-history');
+    await click(table.getByRole('button', { name: vehicles[0].plate, exact: true }));
     const local = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
     await page.getByLabel('Até', { exact: true }).fill(local(new Date(Date.now() + 120000)));
     await click(page.getByRole('button', { name: 'Consultar trajeto', exact: true }));
-    await expect(page.getByText(/\d+ posições ·/)).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/[1-9]\d* posições ·/)).toBeVisible({ timeout: 15000 });
     await point(page.getByText(/\d+ posições ·/));
     await pause(2600);
+    await expect(page.getByText(/Condução observada:/)).toBeVisible();
     await click(page.getByRole('button', { name: 'Reproduzir', exact: true }));
     await click(page.getByRole('button', { name: 'Mapa em tela cheia', exact: true }));
     await click(page.getByRole('button', { name: 'Centralizar posições', exact: true }));
-    await pause(4200);
+    await pause(8500);
     await click(page.getByRole('button', { name: 'Sair da tela cheia', exact: true }));
+    await point(page.getByRole('heading', { name: 'Entradas e saídas de cercas' }));
+    await pause(2200);
+    finish();
+
+    begin('Cercas virtuais · área de atendimento e vínculo com a ordem de serviço', 'tracking-geofence');
+    await point(page.getByText(/Portão da obra Vale Verde · MUNCK-01/));
+    await pause(2500);
+    await page.getByLabel('OS do caminhão').selectOption('OS-GPS-FILM');
+    const fence = page.getByLabel('Cerca de atendimento (opcional)');
+    await fence.selectOption({ label: 'Portão da obra Vale Verde' });
+    await click(page.getByRole('button', { name: 'Vincular à OS' }));
+    await expect(page.getByText('OS vinculada.', { exact: true })).toBeVisible();
+    await click(page.getByRole('button', { name: 'Trajeto durante a OS' }));
+    await expect(page.getByText(/OS: OS-GPS-FILM · Chegada:/)).toBeVisible();
+    await point(page.getByText(/OS: OS-GPS-FILM · Chegada:/));
+    await pause(3500);
+    finish();
+
+    begin('Exportação dos trajetos e dos indicadores de condução', 'tracking-exports');
+    await point(page.getByRole('button', { name: 'Exportar CSV', exact: true }));
+    await save(page.getByRole('button', { name: 'Exportar CSV', exact: true }), 'Trajeto-GPS.csv');
+    await save(page.getByRole('button', { name: 'Exportar indicadores de telemetria' }), 'Telemetria-GPS.csv');
+    await pause(2500);
+    finish();
+
+    begin('Vínculo por celular ou rastreador físico · assistente de configuração', 'tracking-pairing');
+    await page.locator('.tracking-workspace > label select').selectOption('CAM-05');
+    await expect(page.getByRole('button', { name: 'Vincular celular' })).toBeVisible();
+    await point(page.getByRole('button', { name: 'Vincular celular' }));
+    await pause(2000);
+    await click(page.getByText('Configurar rastreador físico', { exact: true }));
+    await page.getByLabel('Protocolo do equipamento').selectOption('teltonika');
+    await click(page.getByText('Identificar aparelho', { exact: true }));
+    await expect(page.getByLabel('IMEI', { exact: true })).toBeVisible();
+    await pause(3000);
     finish();
     if (gpsError) throw gpsError;
 
@@ -627,8 +739,11 @@ test('gravar demonstração comercial e emitir relatórios', async ({ browser },
     await expect(ficha.getByRole('img', { name: 'Foto de FTR9D84' })).toBeVisible();
     await ficha.scrollIntoViewIfNeeded();
     await pause(3200);
-    await click(ficha.getByRole('tab', { name: 'Revisões', exact: true }));
-    await pause(2600);
+    for (const tab of ['Revisões', 'Abastecimentos', 'Financeiro', 'Patrimônio', 'Comparativos']) {
+      await click(ficha.getByRole('tab', { name: tab, exact: true }));
+      await expect(ficha.getByRole('tabpanel')).toBeVisible();
+      await pause(1800);
+    }
     finish();
 
     await go('preventive-plans');
@@ -692,14 +807,70 @@ test('gravar demonstração comercial e emitir relatórios', async ({ browser },
     await pause(3800);
     finish();
 
-    // Exportações conferidas pelo workflow; ficam fora do vídeo final.
+    // Mostra os módulos ocultados anteriormente pelo perfil Munck.
+    // Cada tela tem evidência de conteúdo; não basta passar pelo menu.
+    for (const [id, caption, evidence] of filmScreenCatalog) {
+      await go(id);
+      begin(caption);
+      const target = page.locator('main').getByText(evidence, { exact: false }).filter({ visible: true }).first();
+      await expect(target).toBeVisible({ timeout: 12000 });
+      await point(target);
+      if (id === 'readings') {
+        await page
+          .locator('section.content-panel')
+          .filter({ has: page.getByRole('heading', { name: 'Histórico de leituras' }) })
+          .locator('select')
+          .selectOption('MUNCK-01');
+        await expect(page.getByText(/Leitura manual \/ cadastro/).first()).toBeVisible();
+        await point(page.getByText(/Leitura manual \/ cadastro/).first());
+      }
+      if (id === 'field') {
+        const form = page.locator('form').filter({ has: page.getByRole('heading', { name: 'Checklist de campo' }) });
+        await form.getByLabel('Veículo').selectOption('MUNCK-02');
+        await form.getByLabel('Modelo').selectOption('CHK-FILM');
+        await expect(form.getByText('Freios', { exact: false })).toBeVisible();
+        await point(form.getByText('Freios', { exact: false }));
+      }
+      await pause(3200);
+      finish();
+    }
+
+    await go('analytics');
+    begin('Indicadores por veículo e simulador de preço mínimo');
+    await expect(page.getByRole('heading', { name: 'Resultado por veículo' })).toBeVisible();
+    await point(page.getByRole('heading', { name: 'Resultado por veículo' }));
+    await pause(2700);
+    await page.getByLabel('Custo estimado (R$)').fill('950');
+    await page.getByLabel('Unidades faturáveis').fill('8');
+    await click(page.getByRole('button', { name: 'Calcular preço mínimo' }));
+    await expect(page.getByText('Preço total mínimo', { exact: true })).toBeVisible();
+    await point(page.getByText('Preço total mínimo', { exact: true }));
+    await pause(3000);
+    finish();
+
+    await go('fleet-administration');
+    begin('IPVA, seguros, contratos e medições de locação');
+    await expect(page.getByText('IPVA-DEMO', { exact: true })).toBeVisible();
+    await point(page.getByText('IPVA-DEMO', { exact: true }));
+    await pause(2600);
+    await click(page.getByRole('button', { name: 'Contratos de locação' }));
+    await expect(page.locator('summary').filter({ hasText: /FTR9D84.*Pré-Moldados Ribeirão/ })).toBeVisible();
+    await click(page.locator('summary').filter({ hasText: /FTR9D84.*Pré-Moldados Ribeirão/ }));
+    await pause(3000);
+    finish();
+
+    // Exportações também fazem parte da edição final e são conferidas pelo workflow.
     await go('fleet');
     await page.getByRole('button', { name: 'Ver detalhes de MUNCK-01' }).click();
     const f1 = page.getByRole('region', { name: 'Ficha do veículo' });
+    begin('Ficha executiva e planilha analítica por caminhão');
     await f1.getByRole('tab', { name: 'Exportações', exact: true }).click();
     await save(f1.getByRole('button', { name: 'PDF executivo', exact: true }), 'Ficha-MUNCK-01.pdf');
     await save(f1.getByRole('button', { name: 'Excel analítico', exact: true }), 'Ficha-MUNCK-01.xlsx');
+    await pause(2000);
+    finish();
     await go('reports');
+    begin('Relatórios gerenciais e emissão em PDF e Excel');
     const reports = page.getByRole('region', { name: 'Central de relatórios' });
     const catalog = reports.getByLabel('Tipo de relatório');
     for (const type of [
@@ -714,10 +885,43 @@ test('gravar demonstração comercial e emitir relatórios', async ({ browser },
       await expect(reports.locator('.reporting-preview')).toBeVisible();
       await save(reports.getByRole('button', { name: 'Baixar PDF', exact: true }), type + '.pdf');
       await save(reports.getByRole('button', { name: 'Baixar XLSX', exact: true }), type + '.xlsx');
+      await pause(1200);
     }
     await reports.getByRole('button', { name: 'Emissão de fichas', exact: true }).click();
     await save(reports.getByRole('button', { name: 'PDF executivo', exact: true }), 'Frota-consolidada.pdf');
     await save(reports.getByRole('button', { name: 'Excel analítico', exact: true }), 'Frota-consolidada.xlsx');
+    await pause(2000);
+    finish();
+
+    // Grave a área do motorista com a conta vinculada e apenas a viagem atribuída.
+    // Não inclua a tela de login na edição.
+    await page.getByRole('button', { name: 'Sair', exact: true }).click();
+    await page.getByTestId('username').fill('motorista-demo');
+    await page.getByTestId('password').fill('film-driver-2026!');
+    await page.getByTestId('auth-submit').click();
+    await go('driver-workspace');
+    begin('Área do motorista · acompanhamento da viagem e registro de andamento');
+    await expect(page.getByRole('heading', { name: 'Minhas viagens' })).toBeVisible();
+    await expect(page.getByText('Peças para obra', { exact: false })).toBeVisible();
+    await page.getByLabel('Local', { exact: true }).fill('Parada para conferência');
+    await page.locator('main select[name=status]').selectOption('in-transit');
+    await click(page.getByRole('button', { name: 'Registrar andamento' }));
+    await expect(page.getByText('Evento registrado.', { exact: true })).toBeVisible();
+    await pause(3000);
+    finish();
+
+    const contract = JSON.parse(await readFile('qa/product-contract.json', 'utf8'));
+    expect([...new Set(scenes.map((x) => x.screen))].sort()).toEqual([...contract.screens].sort());
+    expect(scenes.filter((x) => x.screen === 'tracking').map((x) => x.id)).toEqual([
+      'tracking-live',
+      'tracking-tv',
+      'tracking-alerts',
+      'tracking-history',
+      'tracking-geofence',
+      'tracking-exports',
+      'tracking-pairing',
+    ]);
+    if (gpsError) throw gpsError;
     await writeFile(info.outputPath('cenas.json'), JSON.stringify(scenes, null, 1));
     await writeFile(
       info.outputPath('CREDITOS.txt'),
