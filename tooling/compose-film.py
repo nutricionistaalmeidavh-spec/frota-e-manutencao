@@ -8,7 +8,7 @@ seguido de uma tela final com a marca e o contato.
 
 Uso: compose-film.py <gravacao.webm> <cenas.json> <saida.mp4> [--banner arquivo] [--contato "linha"]
 """
-import argparse, json, pathlib, shutil, subprocess, sys, tempfile
+import argparse, json, pathlib, shutil, subprocess, sys, tempfile, textwrap
 
 FONTS = [
     '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
@@ -38,13 +38,13 @@ def scene(src, s, i, tmp, f):
     start, end = float(s['start']), float(s['end'])
     dur = max(0.8, end - start)
     caption = tmp / f'cap{i}.txt'
-    caption.write_text(s['caption'], encoding='utf-8')
+    caption.write_text(textwrap.fill(s['caption'], width=74), encoding='utf-8')
     fade = min(0.35, dur / 4)
     vf = (
-        f'scale={W}:{H},fps={FPS},'
-        f"drawbox=x=0:y=ih-104:w=iw:h=104:color=0x0b1a3d@0.82:t=fill,"
-        f"drawtext=fontfile={esc(f)}:textfile={esc(caption)}:fontsize=34:fontcolor=white:"
-        f'x=(w-text_w)/2:y=h-70,'
+        f'scale={W}:{H-100}:force_original_aspect_ratio=decrease:force_divisible_by=2,'
+        f'pad={W}:{H}:(ow-iw)/2:0:color=0x0b1a3d,fps={FPS},'
+        f"drawtext=fontfile={esc(f)}:textfile={esc(caption)}:fontsize=30:fontcolor=white:line_spacing=5:"
+        f'x=(w-text_w)/2:y=h-100+(100-text_h)/2,'
         f'fade=t=in:st=0:d={fade},fade=t=out:st={dur - fade:.3f}:d={fade}'
     )
     out = tmp / f'scene{i:02d}.mp4'
@@ -92,6 +92,7 @@ def main():
     for s in scenes:
         assert float(s['end']) > float(s['start']) >= 0, s
         assert s['caption'].strip(), s
+    assert all(float(a['end']) <= float(b['start']) for a, b in zip(scenes, scenes[1:])), 'Cenas sobrepostas.'
     f = font()
     with tempfile.TemporaryDirectory() as d:
         tmp = pathlib.Path(d)
