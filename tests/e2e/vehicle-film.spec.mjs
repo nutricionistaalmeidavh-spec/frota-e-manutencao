@@ -901,7 +901,7 @@ test('gravar demonstração comercial e emitir relatórios', async ({ browser },
     await page.getByTestId('auth-submit').click();
     await go('driver-workspace');
     begin('Área do motorista · acompanhamento da viagem e registro de andamento');
-    await expect(page.getByRole('heading', { name: 'Minhas viagens' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Minhas viagens', level: 2, exact: true })).toBeVisible();
     await expect(page.getByText('Peças para obra', { exact: false })).toBeVisible();
     await page.getByLabel('Local', { exact: true }).fill('Parada para conferência');
     await page.locator('main select[name=status]').selectOption('in-transit');
