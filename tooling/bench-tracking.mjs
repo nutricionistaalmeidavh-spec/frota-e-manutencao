@@ -241,14 +241,11 @@ async function measure() {
 
     const errors = new Set(),
       sizeBefore = (await stat(file)).size;
-    stop = supervise(
-      host,
-      join(dataDir, 'backups'),
-      (message) => {
+    stop = supervise(host, join(dataDir, 'backups'), () => {}, getConfig, {
+      onError: (message) => {
         if (errors.size < 100) errors.add(message);
       },
-      getConfig,
-    );
+    });
     const delay = monitorEventLoopDelay({ resolution: 10 });
     delay.enable();
     const cpuBefore = process.cpuUsage(),
@@ -257,7 +254,7 @@ async function measure() {
       overview = reservoir(),
       age = reservoir();
     let peakRss = 0,
-      lastReport = 0;
+      lastReport = -Infinity;
     let last;
     while (performance.now() - startedAt < minutes * 60000) {
       let start = performance.now();

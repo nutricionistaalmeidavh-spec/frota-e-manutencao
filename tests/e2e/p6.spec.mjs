@@ -47,3 +47,24 @@ test('despesas importadas e identidade da empresa em tela mobile', async ({ page
   await expect(page.getByLabel('Nome da empresa')).toHaveValue('Loca Munck QA');
   await page.screenshot({ path: testInfo.outputPath('p6-company-mobile.png'), fullPage: true });
 });
+test('perfil white-label é importado com confirmação e persiste', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('password').fill('Qa-Browser-2026!');
+  await page.getByTestId('auth-submit').click();
+  await page.getByTestId('nav-settings').click();
+  await page.getByLabel('Importar perfil do cliente').setInputFiles({
+    name: 'perfil.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({ schema: 1, product: 'fleet-maintenance', company: { name: 'Frota Cliente QA' } }),
+    ),
+  });
+  await expect(page.getByLabel('Nome da empresa')).toHaveValue('Frota Cliente QA');
+  await expect(page.locator('.topbar strong')).not.toHaveText('Frota Cliente QA');
+  await page.getByRole('button', { name: 'Salvar identidade' }).click();
+  await expect(page.locator('.topbar strong')).toHaveText('Frota Cliente QA');
+  await expect(page.locator('.nav-brand-copy strong')).toHaveText('Frota Cliente QA');
+  await page.getByTestId('nav-fleet').click();
+  await page.getByTestId('nav-settings').click();
+  await expect(page.getByLabel('Nome da empresa')).toHaveValue('Frota Cliente QA');
+});

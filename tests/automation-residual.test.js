@@ -143,3 +143,34 @@ test('P16 não certifica benchmark sem duração, carga e métricas completas', 
   assert.equal(evaluateSoak({ ...summary, positioned: 999 }, params).passed, false);
   assert.equal(evaluateSoak({ ...summary, peakRssMb: 3000 }, params).passed, false);
 });
+
+test('benchmark distingue falhas do supervisor de alertas normais', async () => {
+  const { supervise } = await import('../runtime/supervisor.mjs');
+  await temporary(async (dir) => {
+    const host = await createStandaloneHost({ dataDir: dir });
+    const notices = [],
+      failures = [];
+    const mock = {
+      ...host,
+      presentation: {
+        load: async () => ({
+          alertHistory: [{ id: 'A', assetId: 'V', alert: 'Movimento', at: new Date().toISOString() }],
+          status: { configured: true, online: true },
+        }),
+      },
+    };
+    const stop = supervise(mock, join(dir, 'backups'), (msg) => notices.push(msg), null, {
+      onError: (msg) => failures.push(msg),
+    });
+    try {
+      for (let i = 0; i < 100 && !stop.status().lastBackup && !stop.status().backupError; i++)
+        await new Promise((r) => setTimeout(r, 10));
+      assert.deepEqual(notices, ['V · Movimento']);
+      assert.deepEqual(failures, []);
+      assert.ok(stop.status().lastBackup);
+    } finally {
+      stop();
+      await host.close();
+    }
+  });
+});
