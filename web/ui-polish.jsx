@@ -88,9 +88,15 @@ export function DesktopNavigation({
       className={'sidebar ' + (mobileNav ? 'sidebar-open ' : '') + (mini ? 'sidebar-compact' : '')}
     >
       <div className="sidebar-brand">
-        <span className="brand-glyph">A</span>
+        <span className="brand-glyph">
+          {meta.clientBrand?.logo ? (
+            <img src={meta.clientBrand.logo} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+          ) : (
+            (meta.clientBrand?.name?.[0] ?? 'A')
+          )}
+        </span>
         <div className="nav-brand-copy">
-          <strong>ArtiSys</strong>
+          <strong title={meta.clientBrand?.name}>{meta.clientBrand?.name ?? 'ArtiSys'}</strong>
           <small>FROTA & MANUTENÇÃO</small>
         </div>
       </div>

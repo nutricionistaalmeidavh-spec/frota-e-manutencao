@@ -28,6 +28,7 @@ const backups = Object.freeze({
 });
 const tracking = Object.freeze({
   commissioned: false,
+  vpn: (auth, action, input) => ipcRenderer.invoke('artisys:tracking:vpn', { auth, action, input }),
   relay: (auth, input) => ipcRenderer.invoke('artisys:tracking:relay', { auth, input }),
   configure: (auth, input) => ipcRenderer.invoke('artisys:tracking:configure', { auth, input }),
   service: (auth, action) => ipcRenderer.invoke('artisys:tracking:service', { auth, action }),

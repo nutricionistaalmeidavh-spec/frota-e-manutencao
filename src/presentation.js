@@ -264,7 +264,7 @@ export function createFleetMaintenancePresentation({
       ...trackingService.screens,
       'fleet-import': createFleetImport({ fleet, saveVehicle: vehicles.save, orders, finance }),
     },
-    services: { security, localRuntime, recovery },
+    services: { security, localRuntime, recovery, getCompany },
   });
   const guard = createOperationGuard({ persistence, assertVehicle, blocked: field.blocked });
   const writes = writeLocks();

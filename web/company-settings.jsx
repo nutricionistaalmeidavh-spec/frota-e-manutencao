@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { clientProfile } from '../src/client-profile.js';
 import { preparePhoto } from './commercial-evidence.jsx';
-const blank = { name: '', taxId: '', address: '', phone: '', email: '', logo: null };
+const blank = { name: '', taxId: '', address: '', phone: '', email: '', logo: null, whiteLabel: false };
 export function CompanySettings({ company, backend, auth, onSaved }) {
   const [draft, setDraft] = useState({ ...blank, ...company }),
     [busy, setBusy] = useState(false),
@@ -12,6 +13,55 @@ export function CompanySettings({ company, backend, auth, onSaved }) {
     <section className="content-panel p6-company">
       <h2>Identidade da empresa</h2>
       <p>Os dados abaixo serão utilizados nos orçamentos e nas ordens de serviço em PDF.</p>
+      <div className="panel-actions">
+        <label>
+          Importar perfil do cliente
+          <input
+            type="file"
+            accept=".json,application/json"
+            disabled={busy}
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              setError('');
+              setMessage('');
+              try {
+                if (file.size > 150000) throw Error('Perfil muito grande.');
+                setDraft({ ...blank, ...clientProfile(JSON.parse(await file.text())).company });
+                setMessage('Perfil carregado. Confira os dados e salve para aplicar.');
+              } catch (error) {
+                setError(error.message);
+              }
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          className="secondary"
+          disabled={!draft.name.trim() || busy}
+          onClick={() => {
+            try {
+              const { name, taxId, address, phone, email, logo } = draft;
+              const data = clientProfile({
+                schema: 1,
+                product: 'fleet-maintenance',
+                company: { name, taxId, address, phone, email, logo },
+              });
+              const href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+              const a = document.createElement('a');
+              a.href = href;
+              a.download = 'perfil-frota.json';
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(href), 1000);
+            } catch (error) {
+              setError(error.message);
+            }
+          }}
+        >
+          Exportar perfil
+        </button>
+      </div>
       <form
         onSubmit={async (e) => {
           e.preventDefault();
@@ -49,6 +99,15 @@ export function CompanySettings({ company, backend, auth, onSaved }) {
             </label>
           ))}
         </div>
+        <label>
+          <input
+            type="checkbox"
+            checked={draft.whiteLabel === true}
+            onChange={(e) => change('whiteLabel', e.target.checked)}
+            disabled={busy}
+          />{' '}
+          Personalizar marca no aplicativo
+        </label>
         <label>
           Logotipo (PNG, JPEG ou WebP)
           <input

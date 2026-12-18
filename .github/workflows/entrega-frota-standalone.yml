@@ -136,6 +136,7 @@ jobs:
             release/latest.yml
             release/SHA256SUMS.txt
             release/DELIVERY-MANIFEST.json
+            release/MANAGED-UPDATE.json
             qa-artifacts/phase5-summary.json
             qa-artifacts/playwright-summary.json
           retention-days: 30
@@ -156,7 +157,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $assets = @((Get-ChildItem release -File | Where-Object { $_.Name -match '^ArtiSys-Frota-Setup-.*\.exe$|\.blockmap$|^latest\.yml$|^ArtiSys-GPS\.zip$|^ArtiSys-Frota-Server\.zip$|^SHA256SUMS\.txt$|^DELIVERY-MANIFEST\.json$' }) | ForEach-Object FullName)
+          $assets = @((Get-ChildItem release -File | Where-Object { $_.Name -match '^ArtiSys-Frota-Setup-.*\.exe$|\.blockmap$|^latest\.yml$|^ArtiSys-GPS\.zip$|^ArtiSys-Frota-Server\.zip$|^SHA256SUMS\.txt$|^DELIVERY-MANIFEST\.json$|^MANAGED-UPDATE\.json$' }) | ForEach-Object FullName)
           gh release create $env:RELEASE_TAG @assets --title "ArtiSys Frota $env:RELEASE_VERSION" --target $env:GITHUB_SHA --notes "Build Windows aprovado por testes e QA, com atualizacao estilo ArtiSys PDV." --draft
           if ($LASTEXITCODE -ne 0) { throw 'Falha ao criar release draft' }
       - name: Sincronizar instalador com Google Drive

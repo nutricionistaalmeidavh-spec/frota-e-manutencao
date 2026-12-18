@@ -65,11 +65,15 @@ export async function dailyBackup(
   return id;
 }
 export function supervise(host, dir, notify, getConfig, options = {}) {
+  const reportFailure = (message) => {
+    options.onError?.(message);
+    notify(message);
+  };
   let webhook;
   try {
     webhook = options.webhook ?? optionalAlertWebhook();
   } catch (e) {
-    notify('Webhook opcional: ' + e.message);
+    reportFailure('Webhook opcional: ' + e.message);
   }
   const health = {
     startedAt: new Date().toISOString(),
@@ -99,7 +103,8 @@ export function supervise(host, dir, notify, getConfig, options = {}) {
       health.lastPoll = new Date().toISOString();
       health.trackingError =
         data.error || (data.status?.configured && !data.status?.online ? 'Servidor GPS indisponível' : null);
-      if (data.error) notify(data.error);
+      if (data.error) reportFailure(data.error);
+      else if (health.trackingError) options.onError?.(health.trackingError);
       // Best effort, bounded and separate from persistent local history.
       if (webhook)
         for (const alert of (data.alertHistory ?? []).slice(0, 20)) {
@@ -112,7 +117,9 @@ export function supervise(host, dir, notify, getConfig, options = {}) {
             continue;
           delivered.add(alert.id);
           if (delivered.size > 500) delivered.delete(delivered.values().next().value);
-          void webhook(alert).catch(() => notify('Falha no webhook opcional. Alerta preservado no histórico local.'));
+          void webhook(alert).catch(() =>
+            reportFailure('Falha no webhook opcional. Alerta preservado no histórico local.'),
+          );
         }
       const newest = data.alertHistory?.[0];
       if (newest && newest.id !== lastAlert) {
@@ -121,7 +128,7 @@ export function supervise(host, dir, notify, getConfig, options = {}) {
       }
     } catch (e) {
       health.trackingError = e.message;
-      notify(e.message);
+      reportFailure(e.message);
     }
     working = false;
     if (!stopped) timer = setTimeout(poll, pending ? Math.max(250, (Date.now() - started) * 4) : 10000);
@@ -134,7 +141,7 @@ export function supervise(host, dir, notify, getConfig, options = {}) {
       health.backupError = null;
     } catch (e) {
       health.backupError = e.message;
-      notify('Backup diário: ' + e.message);
+      reportFailure('Backup diário: ' + e.message);
     }
     if (!stopped) backupTimer = setTimeout(backup, 3600000);
   }

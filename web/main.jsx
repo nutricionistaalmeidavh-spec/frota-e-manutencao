@@ -573,7 +573,7 @@ function App() {
         <header className="topbar">
           <div>
             <span className="eyebrow">CENTRAL OPERACIONAL</span>
-            <strong>{meta.brand.productName}</strong>
+            <strong>{meta.clientBrand?.name ?? meta.brand.productName}</strong>
           </div>
           <div className="top-actions">
             <span className="local-chip">
@@ -625,7 +625,10 @@ function App() {
                   company={data.company}
                   backend={backend}
                   auth={auth}
-                  onSaved={() => setRefresh((n) => n + 1)}
+                  onSaved={async () => {
+                    setMeta(await backend.describe({ auth }));
+                    setRefresh((n) => n + 1);
+                  }}
                 />
               )}
               <MobileAccess auth={auth} />

@@ -10,6 +10,7 @@ foreach($part in @('runtime','src','shared','migrations','seeds','branding','per
  Copy-Item (Join-Path $root $part) $stage -Recurse -Force
 }
 Copy-Item (Join-Path $PSScriptRoot 'install-backend-service.ps1') $stage
+Copy-Item (Join-Path $PSScriptRoot 'update-managed.ps1') $stage
 Copy-Item (Join-Path $root 'docs\TRACKING.md') $stage
 Copy-Item (Join-Path $root 'docs\USO.txt') $stage
 $node=(Get-Command node.exe -ErrorAction Stop).Source

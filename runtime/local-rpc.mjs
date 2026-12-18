@@ -39,7 +39,15 @@ const reply = (res, status, body) => {
   });
   res.end(JSON.stringify(body));
 };
-export async function publishLocalService({ dataDir, backend, control, license, storage, version = null }) {
+export async function publishLocalService({
+  dataDir,
+  backend,
+  control,
+  license,
+  storage,
+  version = null,
+  maintenance = false,
+}) {
   const token = randomBytes(32).toString('base64url');
   const path = join(dataDir, descriptor);
   const server = createServer(async (req, res) => {
@@ -54,7 +62,8 @@ export async function publishLocalService({ dataDir, backend, control, license, 
     try {
       const { method, params } = await readBody(req, maxBody);
       let result;
-      if (method === 'ping') result = { required: license.required, version };
+      if (method === 'ping') result = { required: license.required, version, maintenance };
+      else if (maintenance) throw Error('Atualização coordenada em andamento.');
       else if (method === 'license.status') result = await license.status();
       else if (method === 'license.activate') result = await license.activate(params);
       else if (method === 'control') result = await control(params);
@@ -76,7 +85,7 @@ export async function publishLocalService({ dataDir, backend, control, license, 
     const credentials = storage ? { protectedToken: storage.encryptString(token).toString('base64') } : { token };
     await writeFile(
       temp,
-      JSON.stringify({ port: server.address().port, required: license.required, version, ...credentials }),
+      JSON.stringify({ port: server.address().port, required: license.required, version, maintenance, ...credentials }),
       { mode: 0o600, flag: 'wx' },
     );
     await rename(temp, path);
@@ -109,6 +118,7 @@ export async function connectLocalService(
     });
     if (value !== raw) {
       const d = JSON.parse(value);
+      if (d.maintenance) throw Error('Atualização coordenada em andamento.');
       if (d.required !== required) throw Error('A edição do serviço não corresponde à edição do desktop.');
       if (version && d.version !== version)
         throw Error('Versões diferentes do desktop e serviço. Atualize os dois antes de conectar.');

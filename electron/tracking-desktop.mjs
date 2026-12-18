@@ -1,5 +1,6 @@
 import { createPrivateGps } from '../runtime/private-gps.mjs';
 import { diagnostics } from '../runtime/diagnostics.mjs';
+import { vpnPlan, peerConfiguration } from '../runtime/vpn-plan.mjs';
 import { safeStorage } from 'electron';
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -11,7 +12,13 @@ const ps = process.env.SystemRoot
   ? join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
   : 'powershell.exe';
 const literal = (s) => "'" + String(s).replaceAll("'", "''") + "'";
-export function createDesktopTracking({ dataDir, resourceDir, storage = safeStorage, manageRelay = true }) {
+export function createDesktopTracking({
+  dataDir,
+  resourceDir,
+  storage = safeStorage,
+  manageRelay = true,
+  vpnScript = join(resourceDir, 'provision-wireguard.ps1'),
+}) {
   async function importProvisioned() {
     const command =
       "$s=ConvertTo-SecureString ([IO.File]::ReadAllText((Join-Path $env:LOCALAPPDATA 'ArtiSys-GPS.dpapi'))); (New-Object Net.NetworkCredential('', $s)).Password";
@@ -123,6 +130,47 @@ export function createDesktopTracking({ dataDir, resourceDir, storage = safeStor
       running = false;
     }
   }
+  let vpnBusy = false;
+  async function provisionVpn(action, input) {
+    if (process.platform !== 'win32' || !['install', 'remove'].includes(action))
+      throw Error('VPN disponível somente no Windows.');
+    if (vpnBusy) throw Error('Operação VPN em andamento.');
+    const plan = action === 'install' ? vpnPlan(input) : null;
+    vpnBusy = true;
+    try {
+      let arg = '-NoProfile -ExecutionPolicy Bypass -File "' + vpnScript + '" -Action ' + action + ' -ConfirmVpn';
+      if (plan)
+        arg +=
+          ' -Address ' +
+          plan.address +
+          ' -Peer ' +
+          plan.peer +
+          ' -ListenPort ' +
+          plan.listenPort +
+          ' -PeerPublicKey ' +
+          plan.peerPublicKey;
+      const command =
+        '$p=Start-Process -FilePath ' +
+        literal(ps) +
+        ' -ArgumentList ' +
+        literal(arg) +
+        ' -Verb RunAs -Wait -PassThru; exit $p.ExitCode';
+      await exec(ps, ['-NoProfile', '-NonInteractive', '-Command', command], { windowsHide: true, timeout: 120000 });
+      if (!plan) return { removed: true };
+      const status = JSON.parse(
+        await readFile(join(process.env.ProgramFiles, 'ArtiSys Frota VPN', 'public.json'), 'utf8'),
+      );
+      if (status.address !== plan.address || status.peer !== plan.peer || status.listenPort !== plan.listenPort)
+        throw Error('Configuração VPN divergente.');
+      return {
+        relay: { address: plan.address, peer: plan.peer },
+        serverPublicKey: status.serverPublicKey,
+        peerConfiguration: peerConfiguration(plan, status.serverPublicKey),
+      };
+    } finally {
+      vpnBusy = false;
+    }
+  }
   // No commissioned devices. Never accept a locally edited approval file.
   async function approveStarter() {
     throw Error('Comandos remotos desativados até homologação técnica. Use a baixa presencial após verificação.');
@@ -138,5 +186,6 @@ export function createDesktopTracking({ dataDir, resourceDir, storage = safeStor
     },
     status,
     serviceControl,
+    provisionVpn,
   });
 }

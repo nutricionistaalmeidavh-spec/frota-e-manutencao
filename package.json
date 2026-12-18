@@ -93,6 +93,10 @@
       {
         "from": "scripts/tracking-service.ps1",
         "to": "tracking/tracking-service.ps1"
+      },
+      {
+        "from": "scripts/provision-wireguard.ps1",
+        "to": "tracking/provision-wireguard.ps1"
       }
     ]
   },

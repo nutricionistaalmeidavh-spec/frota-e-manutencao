@@ -7,7 +7,15 @@ O aplicativo verifica novidades ao iniciar e a cada 5 minutos. Se houver versão
 
 ### Instalações com servidor gerenciado
 
-A abertura também verifica a release. Nesse modo, o aplicativo informa a atualização e permite abrir a release para baixar os pacotes correspondentes. O download e a instalação isolada do desktop são bloqueados: a atualização do servidor e do desktop deve ser coordenada pelo administrador, com backup e compatibilidade de versões. Não há download silencioso.
+A abertura também verifica a release. Nesse modo, o aplicativo informa a atualização e permite abrir a release para baixar os pacotes correspondentes. O download e a instalação isolada do desktop são bloqueados: a atualização do servidor e do desktop é coordenada pelo administrador, com backup e compatibilidade de versões. Não há download silencioso.
+
+Baixe da mesma release o EXE, o ZIP do servidor e `MANAGED-UPDATE.json`. Feche o desktop e, na mesma conta Windows em que o serviço foi instalado, abra PowerShell como administrador:
+
+```powershell
+& "C:\Program Files\ArtiSys Frota Server\update-managed.ps1" -Packages "C:\Downloads\Frota" -DesktopExe "<caminho completo do EXE instalado>" -DataDir "<pasta de dados>" -ConfirmUpdate
+```
+
+O atualizador verifica assinatura Ed25519, SHA-256, edição e versão crescente; valida o backup, migra apenas uma cópia de teste, bloqueia sessões na manutenção e restaura os binários se a etapa anterior à liberação falhar. Depois da liberação, uma falha requer diagnóstico administrativo; não restaura dados automaticamente. Mantém backup e arquivos anteriores em uma pasta de recuperação. Instalações antigas sem esse script precisam de uma atualização inicial administrativa.
 
 ## Publicação
 

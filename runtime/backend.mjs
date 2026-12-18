@@ -7,9 +7,11 @@ export function createRpcBackend({ presentation, runAs = (_actor, fn) => fn() })
     async describe({ auth } = {}) {
       const actor = auth ? (await session(auth)).user : null,
         can = (id, mode, action) => !actor || s.canAccess(actor.roles, perm(id, mode, action));
+      const company = actor ? await presentation.services.getCompany?.() : null;
       return {
         productId: s.productId,
         brand: presentation.shell.brand,
+        ...(company?.whiteLabel ? { clientBrand: { name: company.name, logo: company.logo } } : {}),
         navigation: presentation.shell.navigation.filter((n) => can(n.id, 'read')),
         screens: presentation
           .screenIds()

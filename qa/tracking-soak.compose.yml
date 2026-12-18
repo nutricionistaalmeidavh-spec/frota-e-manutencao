@@ -1,0 +1,7 @@
+services:
+  traccar:
+    environment:
+      PROTOCOLS_ENABLE: osmand,teltonika
+      TELTONIKA_PORT: "5027"
+    ports:
+      - "127.0.0.1:5027:5027"

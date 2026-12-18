@@ -46,6 +46,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Parse administrative automation scripts
+        shell: powershell
+        run: |
+          foreach ($file in @('scripts/update-managed.ps1','scripts/provision-wireguard.ps1')) {
+            $tokens=$null; $errors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file).Path,[ref]$tokens,[ref]$errors)
+            if($errors.Count){$errors | Format-List; throw "Invalid PowerShell: $file"}
+          }
       - name: Prepare signed-off versioned dependencies
         timeout-minutes: 5
         run: npm run prepare:tracking

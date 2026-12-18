@@ -88,5 +88,5 @@ export function companyIdentity(input = {}) {
     )
       throw Error('Formato do logo inválido.');
   }
-  return { ...result, logo };
+  return { ...result, logo, ...(input.whiteLabel === true ? { whiteLabel: true } : {}) };
 }
