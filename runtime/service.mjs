@@ -67,6 +67,33 @@ export async function startService({
 }) {
   if (!dataDir) throw Error('Defina FROTA_DATA_DIR com o diretório de dados já inicializado.');
   await access(join(dataDir, 'artisys-frota-manutencao.sqlite'));
+  const maintenance = await access(join(dataDir, 'update-maintenance.json')).then(
+    () => true,
+    (e) => {
+      if (e.code === 'ENOENT') return false;
+      throw e;
+    },
+  );
+  if (maintenance) {
+    if (!localRpc) throw Error('Atualização coordenada em andamento.');
+    // No database, scheduling, mobile access or relay is opened during the probe.
+    const close = await publishLocalService({
+      dataDir,
+      backend: {},
+      control: () => {},
+      license: { required },
+      storage,
+      version,
+      maintenance: true,
+    });
+    return {
+      status: { maintenance: true },
+      close,
+      newCode: () => {
+        throw Error('Atualização em andamento.');
+      },
+    };
+  }
   const relay = createPrivateGps(dataDir);
   let statusCache,
     statusAt = 0;

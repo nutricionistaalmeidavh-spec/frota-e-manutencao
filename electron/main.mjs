@@ -1,5 +1,5 @@
 import { commercialLicense, licensedBackend } from '../runtime/commercial-license.mjs';
-import { readFile } from 'node:fs/promises';
+import { readFile, access } from 'node:fs/promises';
 import { gpsBackupProvider } from '../runtime/pg-backup.mjs';
 import { supervise } from '../runtime/supervisor.mjs';
 import { app, BrowserWindow, ipcMain, Tray, Menu, Notification, safeStorage, dialog, shell } from 'electron';
@@ -33,6 +33,16 @@ else
     .whenReady()
     .then(async () => {
       const dataDir = join(app.getPath('userData'), 'data');
+      if (
+        await access(join(dataDir, 'update-maintenance.json')).then(
+          () => true,
+          (e) => {
+            if (e.code === 'ENOENT') return false;
+            throw e;
+          },
+        )
+      )
+        throw Error('Atualização coordenada em andamento. Abra o Frota após a conclusão.');
       const pkg = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'));
       const required = pkg.frotaEdition === 'commercial';
       const storage = process.platform === 'win32' ? dpapiStorage(safeStorage) : safeStorage;
@@ -47,6 +57,9 @@ else
         resourceDir: app.isPackaged ? join(process.resourcesPath, 'tracking') : join(here, '../vendor/tracking'),
         storage,
         manageRelay: !remote,
+        vpnScript: app.isPackaged
+          ? join(process.resourcesPath, 'tracking', 'provision-wireguard.ps1')
+          : join(here, '../scripts/provision-wireguard.ps1'),
       });
       const backupDir = join(dataDir, 'backups');
       const backupPrefs = backupSettings(dataDir);
@@ -126,6 +139,32 @@ else
         if (remote) return remote.control('relay.change', { auth, input });
         await tracking.relay.change(input);
         return tracking.relay.status();
+      });
+      ipcMain.handle('artisys:tracking:vpn', async (e, { auth, action, input } = {}) => {
+        assertSender(e);
+        await requireDesktopSession(auth);
+        const change = (value) =>
+          remote ? remote.control('relay.change', { auth, input: value }) : tracking.relay.change(value);
+        if (action === 'remove') {
+          const result = await tracking.provisionVpn('remove');
+          await change(null);
+          return result;
+        }
+        if (action !== 'install') throw Error('Operação VPN inválida.');
+        const status = remote ? await remote.control('relay.status', { auth }) : tracking.relay.status();
+        if (status.config) throw Error('Desative o relay existente antes de provisionar uma VPN.');
+        const result = await tracking.provisionVpn('install', input);
+        try {
+          await change(result.relay);
+          return result;
+        } catch (error) {
+          try {
+            await tracking.provisionVpn('remove');
+          } catch {
+            throw Error('Falha no relay e na reversão da VPN. Confira os serviços Windows.');
+          }
+          throw error;
+        }
       });
       app.once('will-quit', () => tracking.relay.stop());
       ipcMain.handle('artisys:tracking:configure', async (e, { auth, input }) => {

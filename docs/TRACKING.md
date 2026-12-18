@@ -111,3 +111,18 @@ A primeira ativação requer internet no computador principal. O código de seis
 ### Backup coordenado do servidor (P10)
 
 Na instalação ou renovação GPS, é criada uma conta PostgreSQL de leitura exclusiva para o dump. A senha é protegida por DPAPI na mesma conta Windows que executa o Frota/serviço. Em instalações existentes, execute a ação Renew do pacote GPS atualizado com essa conta. O backup diário cria o SQLite/journal e o dump GPS na mesma execução, com manifesto SHA-256 e cópia externa opcional em ARTISYS_FROTA_BACKUP_DIR. Sem GPS instalado, mantém backup apenas do núcleo; se GPS estiver instalado mas falhar, não marca o conjunto como coordenado. Os snapshots não são uma transação distribuída e podem ter alguns segundos/minutos de diferença. A rotina não apaga os backups externos. Para recuperação, valide o manifesto antes de importar os bancos separadamente; a recuperação em máquina limpa exige reconfiguração das credenciais locais e homologação presencial.
+
+
+## VPN privada com WireGuard (opcional, sem custo de licença)
+
+Instale o WireGuard oficial no Windows, gere a chave do gateway remoto no próprio gateway e use o assistente de VPN em Rastreamento. Informe dois IPs privados utilizáveis da mesma rede /30, o endpoint do servidor, a porta UDP e apenas a chave pública do gateway. Após confirmar e aceitar o UAC, o assistente cria um túnel dedicado, limita o relay GPS ao peer e fornece a configuração do gateway (preencha a chave privada no gateway). Remover desativa o túnel e as regras próprias. Não altera VPNs externas nem abre o painel Traccar ou PostgreSQL. O roteador deve encaminhar a porta UDP escolhida se necessário; sob CGNAT é necessário endpoint acessível, por exemplo infraestrutura própria. Não baixa WireGuard silenciosamente.
+
+## Benchmark descartável de longa duração
+
+Com Node, dependências instaladas (`npm ci`) e Docker Compose local, sem Traccar real nas portas 8082/5055/5027:
+
+```sh
+node tooling/run-tracking-soak.mjs --confirm-disposable --minutes 4320 --devices 1000 --interval 30
+```
+
+Cria projeto Docker isolado, gera telemetria OsmAnd e Teltonika exclusivamente simulada, registra amostras e resultado em `qa-artifacts/frota-soak-*/`, remove os contêineres e volumes próprios ao terminar. Aprovação exige duração integral, todos os dispositivos posicionados, ingestão mínima de 80%, falhas até 1%, p95 de consultas até 2 segundos, posições recentes, ausência de erros de supervisão e RSS até 2 GB. O CI executa smoke reduzido; não equivale a 72 horas.

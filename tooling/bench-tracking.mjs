@@ -23,6 +23,8 @@ const devices = option('devices', 1000),
   guarded = option('guarded', 10);
 const token = process.env.GPS_TEST_TOKEN;
 if (
+  !Number.isFinite(interval) ||
+  !Number.isFinite(guarded) ||
   !Number.isInteger(devices) ||
   devices < 1 ||
   devices > 10000 ||
@@ -91,17 +93,43 @@ async function generate() {
   let sent = 0,
     failed = 0;
   const sockets = new Map();
-  const open = (n) =>
-    new Promise((resolve) => {
-      const socket = connect(5027, '127.0.0.1', () => socket.write(Buffer.concat([u16(15), Buffer.from(imei(n))])));
-      socket.once('data', () => {
-        sockets.set(n, socket);
-        socket.on('data', () => {});
-        resolve();
-      });
-      socket.on('error', resolve);
-      socket.on('close', () => sockets.delete(n));
+  function exchange(socket, packet, length) {
+    return new Promise((resolve, reject) => {
+      let data = Buffer.alloc(0);
+      const done = (error, result) => {
+        clearTimeout(timer);
+        socket.off('data', receive);
+        socket.off('error', fail);
+        socket.off('close', close);
+        if (error) {
+          socket.destroy();
+          reject(error);
+        } else resolve(result);
+      };
+      const receive = (bytes) => {
+        data = Buffer.concat([data, bytes]);
+        if (data.length >= length) done(null, data.subarray(0, length));
+      };
+      const fail = () => done(Error('GPS socket falhou.'));
+      const close = () => done(Error('GPS fechou conexão.'));
+      const timer = setTimeout(() => done(Error('GPS não confirmou recepção.')), 5000);
+      socket.on('data', receive).once('error', fail).once('close', close);
+      socket.write(packet);
     });
+  }
+  const open = async (n) => {
+    const socket = connect(5027, '127.0.0.1');
+    socket.on('error', () => {});
+    socket.on('close', () => {
+      if (sockets.get(n) === socket) sockets.delete(n);
+    });
+    const ack = await exchange(socket, Buffer.concat([u16(15), Buffer.from(imei(n))]), 1);
+    if (ack[0] !== 1) {
+      socket.destroy();
+      throw Error('IMEI rejeitado.');
+    }
+    sockets.set(n, socket);
+  };
   const send = async (n, round) => {
     const latitude = -21.17 + Math.sin(n + round / 20) * 0.2,
       longitude = -47.81 + Math.cos(n + round / 20) * 0.2,
@@ -110,7 +138,8 @@ async function generate() {
       if (isTeltonika(n)) {
         if (!sockets.has(n)) await open(n);
         if (!sockets.get(n)) throw Error('sem conexão');
-        sockets.get(n).write(codec8(latitude, longitude, speed));
+        const ack = await exchange(sockets.get(n), codec8(latitude, longitude, speed), 4);
+        if (ack.readUInt32BE(0) !== 1) throw Error('Posição rejeitada.');
       } else {
         const query = new URLSearchParams({
           id: imei(n),
@@ -120,7 +149,10 @@ async function generate() {
           timestamp: Math.floor(Date.now() / 1000),
           batt: 80,
         });
-        const result = await fetch('http://127.0.0.1:5055/?' + query, { method: 'POST' });
+        const result = await fetch('http://127.0.0.1:5055/?' + query, {
+          method: 'POST',
+          signal: AbortSignal.timeout(5000),
+        });
         if (!result.ok) throw Error('HTTP ' + result.status);
       }
       sent++;
@@ -131,8 +163,9 @@ async function generate() {
   const run = async (n) => {
     await wait((n / devices) * interval);
     for (let round = 0; ; round++) {
-      void send(n, round);
-      await wait(interval);
+      const started = performance.now();
+      await send(n, round);
+      await wait(Math.max(0, interval - (performance.now() - started)));
     }
   };
   for (let n = 0; n < devices; n++) void run(n);
@@ -142,126 +175,156 @@ async function generate() {
 const summary = (values) => {
   const sorted = [...values].sort((a, b) => a - b),
     at = (q) => Math.round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))] * 10) / 10;
-  return { n: sorted.length, p50: at(0.5), p95: at(0.95), max: at(1) };
+  return {
+    n: sorted.length,
+    p50: sorted.length ? at(0.5) : null,
+    p95: sorted.length ? at(0.95) : null,
+    max: sorted.length ? at(1) : null,
+  };
 };
 async function measure() {
-  if (!token) throw Error('Defina GPS_TEST_TOKEN com a conta de laboratório.');
+  if (!token || process.env.FROTA_SOAK_DISPOSABLE !== 'confirmed')
+    throw Error('Use exclusivamente o executor de laboratório descartável.');
   const { createStandaloneHost } = await import('../runtime/host.mjs');
   const { createTraccarClient } = await import('../runtime/traccar-client.mjs');
   const { supervise } = await import('../runtime/supervisor.mjs');
   const getConfig = async () => ({ token });
   const api = createTraccarClient({ getConfig });
   if (!(await api.status()).online) throw Error('Traccar de laboratório fora do ar.');
+  if ((await api.devices()).length)
+    throw Error('Banco de GPS já possui dispositivos; o laboratório precisa estar vazio.');
   const dataDir = await mkdtemp(join(tmpdir(), 'frota-bench-')),
     file = join(dataDir, 'artisys-frota-manutencao.sqlite');
   const host = await createStandaloneHost({ dataDir, trackingApi: api });
-  const known = new Map((await api.devices()).map((d) => [d.uniqueId, d.id]));
-  const now = new Date().toISOString();
-  for (let n = 0; n < devices; n++) {
-    const assetId = 'V' + String(n).padStart(4, '0'),
-      uniqueId = imei(n);
-    const deviceId = known.get(uniqueId) ?? (await api.createDevice({ name: assetId, uniqueId })).id;
-    await host.persistence.putRecord('fleet.vehicles', assetId, {
-      assetId,
-      plate: 'TST' + String(n).padStart(4, '0'),
-      odometer: 0,
-      hourmeter: 0,
-    });
-    await host.persistence.putRecord('tracking.links', assetId, {
-      assetId,
-      deviceId,
-      active: true,
-      linkedAt: now,
-      guardedAt: (n * 37) % 100 < guarded ? now : null,
-      timeoutMinutes: 3,
-      ...(isTeltonika(n) ? { hardware: { manufacturer: 'Teltonika', model: 'FMB920', protocol: 'teltonika' } } : {}),
-    });
-  }
-  console.error(
-    devices + ' rastreadores vinculados, ' + guarded + '% sob vigilância. Enviando por ' + minutes + ' min…',
-  );
-  const generator = fork(fileURLToPath(import.meta.url), [...process.argv.slice(2), '--generate']);
-  const counters = () =>
-    new Promise((resolve) => {
-      generator.once('message', resolve);
-      generator.send('status');
-    });
-  await wait(interval + 5000);
-
-  const errors = [],
-    sizeBefore = (await stat(file)).size;
-  const stop = supervise(host, join(dataDir, 'backups'), (message) => errors.push(message), getConfig);
-  const delay = monitorEventLoopDelay({ resolution: 10 });
-  delay.enable();
-  const cpuBefore = process.cpuUsage(),
-    startedAt = performance.now();
-  const tracking = reservoir(),
-    overview = reservoir(),
-    age = reservoir();
-  let peakRss = 0,
-    lastReport = 0;
-  let last;
-  while (performance.now() - startedAt < minutes * 60000) {
-    let start = performance.now();
-    last = await host.presentation.load('tracking');
-    tracking.push(performance.now() - start);
-    start = performance.now();
-    await host.presentation.load('overview');
-    overview.push(performance.now() - start);
-    for (const { payload } of last.rows)
-      if (payload.position) age.push((Date.now() - Date.parse(payload.position.fixTime)) / 1000);
-    peakRss = Math.max(peakRss, process.memoryUsage().rss);
-    if (reportFile && performance.now() - lastReport > 60000) {
-      lastReport = performance.now();
-      await appendFile(
-        reportFile,
-        JSON.stringify({
-          at: new Date().toISOString(),
-          elapsedMs: performance.now() - startedAt,
-          trackingLoadMs: summary(tracking.samples),
-          overviewLoadMs: summary(overview.samples),
-          positionAgeSeconds: summary(age.samples),
-          rssMb: process.memoryUsage().rss / 1e6,
-          databaseBytes: (await stat(file)).size,
-        }) + '\n',
-      );
+  let generator, stop;
+  try {
+    const now = new Date().toISOString();
+    for (let n = 0; n < devices; n++) {
+      const assetId = 'V' + String(n).padStart(4, '0'),
+        uniqueId = imei(n);
+      const deviceId = (await api.createDevice({ name: assetId, uniqueId })).id;
+      await host.persistence.putRecord('fleet.vehicles', assetId, {
+        assetId,
+        plate: 'TST' + String(n).padStart(4, '0'),
+        odometer: 0,
+        hourmeter: 0,
+      });
+      await host.persistence.putRecord('tracking.links', assetId, {
+        assetId,
+        deviceId,
+        active: true,
+        linkedAt: now,
+        guardedAt: (n * 37) % 100 < guarded ? now : null,
+        timeoutMinutes: 3,
+        ...(isTeltonika(n) ? { hardware: { manufacturer: 'Teltonika', model: 'FMB920', protocol: 'teltonika' } } : {}),
+      });
     }
-    await wait(5000);
-  }
-  delay.disable();
-  const elapsed = performance.now() - startedAt,
-    cpu = process.cpuUsage(cpuBefore),
-    generated = await counters();
-  stop();
-  const states = Object.groupBy(last.rows, (r) => r.payload.state);
-  console.log(
-    JSON.stringify(
-      {
-        devices,
-        guardedPercent: guarded,
-        minutes,
-        intervalSeconds: interval / 1000,
-        generated,
-        trackingLoadMs: { ...summary(tracking.samples), observations: tracking.count },
-        overviewLoadMs: { ...summary(overview.samples), observations: overview.count },
-        positionAgeSeconds: { ...summary(age.samples), observations: age.count },
-        eventLoopDelayMs: { p50: delay.percentile(50) / 1e6, p99: delay.percentile(99) / 1e6, max: delay.max / 1e6 },
-        cpuPercent: Math.round(((cpu.user + cpu.system) / 1000 / elapsed) * 100),
-        rssMb: Math.round(process.memoryUsage().rss / 1e6),
-        peakRssMb: Math.round(peakRss / 1e6),
-        payloadKb: Math.round(JSON.stringify(last).length / 1024),
-        databaseGrowthKb: Math.round(((await stat(file)).size - sizeBefore) / 1024),
-        states: Object.fromEntries(Object.entries(states).map(([state, rows]) => [state, rows.length])),
-        alerts: last.alertHistory.length,
-        errors: [...new Set(errors)].slice(0, 10),
+    console.error(
+      devices + ' rastreadores vinculados, ' + guarded + '% sob vigilância. Enviando por ' + minutes + ' min…',
+    );
+    generator = fork(fileURLToPath(import.meta.url), [...process.argv.slice(2), '--generate']);
+    const counters = () =>
+      new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(Error('Gerador não respondeu.')), 5000);
+        generator.once('message', (m) => {
+          clearTimeout(timer);
+          resolve(m);
+        });
+        generator.send('status', (e) => {
+          if (e) {
+            clearTimeout(timer);
+            reject(e);
+          }
+        });
+      });
+    await wait(interval + 5000);
+
+    const errors = new Set(),
+      sizeBefore = (await stat(file)).size;
+    stop = supervise(
+      host,
+      join(dataDir, 'backups'),
+      (message) => {
+        if (errors.size < 100) errors.add(message);
       },
-      null,
-      2,
-    ),
-  );
-  generator.kill();
-  await host.close();
-  await rm(dataDir, { recursive: true, force: true });
-  process.exit(0);
+      getConfig,
+    );
+    const delay = monitorEventLoopDelay({ resolution: 10 });
+    delay.enable();
+    const cpuBefore = process.cpuUsage(),
+      startedAt = performance.now();
+    const tracking = reservoir(),
+      overview = reservoir(),
+      age = reservoir();
+    let peakRss = 0,
+      lastReport = 0;
+    let last;
+    while (performance.now() - startedAt < minutes * 60000) {
+      let start = performance.now();
+      last = await host.presentation.load('tracking');
+      tracking.push(performance.now() - start);
+      start = performance.now();
+      await host.presentation.load('overview');
+      overview.push(performance.now() - start);
+      for (const { payload } of last.rows)
+        if (payload.position) age.push((Date.now() - Date.parse(payload.position.fixTime)) / 1000);
+      peakRss = Math.max(peakRss, process.memoryUsage().rss);
+      if (reportFile && performance.now() - lastReport > 60000) {
+        lastReport = performance.now();
+        await appendFile(
+          reportFile,
+          JSON.stringify({
+            at: new Date().toISOString(),
+            elapsedMs: performance.now() - startedAt,
+            trackingLoadMs: summary(tracking.samples),
+            overviewLoadMs: summary(overview.samples),
+            positionAgeSeconds: summary(age.samples),
+            rssMb: process.memoryUsage().rss / 1e6,
+            databaseBytes: (await stat(file)).size,
+          }) + '\n',
+        );
+      }
+      await wait(5000);
+    }
+    delay.disable();
+    const elapsed = performance.now() - startedAt,
+      cpu = process.cpuUsage(cpuBefore),
+      generated = await counters();
+    stop();
+    stop = null;
+    const states = Object.groupBy(last.rows, (r) => r.payload.state);
+    console.log(
+      JSON.stringify(
+        {
+          devices,
+          guardedPercent: guarded,
+          minutes,
+          elapsedMs: elapsed,
+          positioned: last.rows.filter((r) => r.payload.position).length,
+          intervalSeconds: interval / 1000,
+          generated,
+          trackingLoadMs: { ...summary(tracking.samples), observations: tracking.count },
+          overviewLoadMs: { ...summary(overview.samples), observations: overview.count },
+          positionAgeSeconds: { ...summary(age.samples), observations: age.count },
+          eventLoopDelayMs: { p50: delay.percentile(50) / 1e6, p99: delay.percentile(99) / 1e6, max: delay.max / 1e6 },
+          cpuPercent: Math.round(((cpu.user + cpu.system) / 1000 / elapsed) * 100),
+          rssMb: Math.round(process.memoryUsage().rss / 1e6),
+          peakRssMb: Math.round(peakRss / 1e6),
+          payloadKb: Math.round(JSON.stringify(last).length / 1024),
+          databaseGrowthKb: Math.round(((await stat(file)).size - sizeBefore) / 1024),
+          states: Object.fromEntries(Object.entries(states).map(([state, rows]) => [state, rows.length])),
+          alerts: last.alertHistory.length,
+          errors: [...errors].slice(0, 10),
+        },
+        null,
+        2,
+      ),
+    );
+  } finally {
+    stop?.();
+    generator?.kill();
+    await host.close();
+    await rm(dataDir, { recursive: true, force: true });
+  }
 }
 await (process.argv.includes('--generate') ? generate() : measure());

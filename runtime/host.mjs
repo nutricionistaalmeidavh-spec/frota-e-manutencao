@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { credentials, installationId } from './credentials.mjs';
+import { readInitialClientProfile } from './client-provision.mjs';
 import { claimDirectory } from './coordination.mjs';
 import { openJournal } from './journal.mjs';
 import { mkdir, readdir, copyFile, stat, rename, rm, readFile, writeFile, lstat } from 'node:fs/promises';
@@ -56,8 +57,28 @@ export async function createStandaloneHost({ dataDir, backupDir = join(dataDir, 
     open = () => openProductPersistence({ dbPath, productId: PID, migrations: m, getActor: () => authors.getStore() });
   const release = claimDirectory(dataDir);
   try {
+    const exists = await lstat(dbPath).then(
+      () => true,
+      (e) => {
+        if (e.code === 'ENOENT') return false;
+        throw e;
+      },
+    );
+    const profile = exists ? null : await readInitialClientProfile(dataDir);
     let cur = await open(),
       tail = Promise.resolve();
+    if (profile)
+      try {
+        await cur.putRecord(
+          'fleet-maintenance.company',
+          'company',
+          { ...profile.company, id: 'company' },
+          { expectedVersion: 0 },
+        );
+      } catch (e) {
+        await cur.close();
+        throw e;
+      }
     const serial = (fn) => {
       const next = tail.then(fn);
       tail = next.catch(() => {});

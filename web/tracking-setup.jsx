@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { VpnAssistant } from './vpn-assistant.jsx';
 
 /** Instalação, conexão, portas, diagnóstico e manutenção do serviço GPS. Só para administrador no desktop. */
 export function TrackingSetup({ status, control, auth, busy, run, setNotice }) {
@@ -9,6 +10,7 @@ export function TrackingSetup({ status, control, auth, busy, run, setNotice }) {
   return (
     <details className="tracking-settings" open={!status.configured ? true : undefined}>
       <summary>Configuração do rastreamento</summary>
+      <VpnAssistant control={control} auth={auth} busy={busy} />
       <p>
         Módulo opcional. Extraia a pasta tracking do pacote ArtiSys-GPS.zip em resources da instalação antes de
         instalar. Nenhum download automático.

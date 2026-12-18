@@ -112,7 +112,7 @@ export async function registerUpdater({
       phase: 'available',
       availableVersion: info.version,
       message: managed
-        ? 'Nova versão disponível. Baixe os pacotes e atualize servidor e desktop na mesma manutenção.'
+        ? 'Nova versão disponível. Baixe os três arquivos assinados e execute update-managed.ps1 no servidor para atualizar os dois com backup e verificação.'
         : 'Nova versao disponivel. Deseja baixar agora?',
     }),
   );
